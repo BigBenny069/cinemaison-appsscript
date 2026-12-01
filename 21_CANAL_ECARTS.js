@@ -286,6 +286,7 @@ function calculerEcartsCanalV1_() {
       categorie: categorie,
       raison: raison,
       aContentId: aContentId,
+      estSerie: h.Type !== undefined && String(ligne[h.Type] || "").trim() === "Série",
     });
   });
 
@@ -358,6 +359,13 @@ function construireHtmlCanalEcartsV1_(resultat) {
         "&titre=" + encodeURIComponent(f.titre) + "&pw=" + encodeURIComponent(motDePasse) +
         '" style="color:#2B4256;font-weight:bold">Garder hors de Ma Liste</a>'
       : "";
+    // 01/12/2026 : lien « Envoyer vers CinéRadar » (page de confirmation avec 2 boutons).
+    // Pas pour les séries (CinéRadar ne prend que les films).
+    const cineradar = (!discret && motDePasse && !f.estSerie)
+      ? ' &nbsp;|&nbsp; <a href="' + baseUrl + "/api/confirm?page=cineradar&id=" + encodeURIComponent(f.id) +
+        "&titre=" + encodeURIComponent(f.titre) + "&pw=" + encodeURIComponent(motDePasse) +
+        '" style="color:#2B6A4F;font-weight:bold">Envoyer vers CinéRadar</a>'
+      : "";
     return '<tr>' +
       '<td width="62" valign="top" style="padding:8px 12px 8px 0;border-bottom:1px solid #EFE7D6">' + vignette + '</td>' +
       '<td valign="top" style="padding:8px 0;border-bottom:1px solid #EFE7D6;font-size:13px;color:#3A2E22;font-family:Arial,sans-serif;line-height:1.5">' +
@@ -365,7 +373,7 @@ function construireHtmlCanalEcartsV1_(resultat) {
       'Plateforme : ' + esc(f.plateforme) + '<br>' +
       'Fin de disponibilité : ' + (f.dateFinFr ? esc(f.dateFinFr) : '<em>inconnue</em>') + '<br>' +
       '<span style="color:#9A9182;font-size:12px">' + esc(f.raison) + '</span><br>' +
-      lien + garder +
+      lien + cineradar + garder +
       '</td></tr>';
   }
 
