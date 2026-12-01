@@ -572,6 +572,7 @@ function calculerEcartsRetraitDetailV1_(plateforme) {
       // NOUVEAU (30/09/2026) -- voir filtrerManquantsConfirmesV1_ : sert
       // à départager "vraiment parti" de "encore accessible jusqu'à ce
       // soir, la plateforme a juste retiré l'affichage un peu tôt".
+      estSerie: hFilms.Type !== undefined && String(ligne[hFilms.Type] || "").trim() === "Série",
       dateTheorique: hFilms.DateDisponibiliteAuto !== undefined ? ligne[hFilms.DateDisponibiliteAuto] : null,
     });
   }
@@ -787,6 +788,10 @@ function construireHtmlRapportEcartsV1_(parPlateforme) {
           m.titre + (m.annee ? ' (' + m.annee + ')' : '') + ' — ' + m.id + '<br>' +
           '<span style="color:#7A6F5E">' + message + '</span><br>' +
           '<a href="' + retirerUrl + '" style="color:#B5622B">Retirer de CinéMaison</a>' +
+          (m.estSerie ? "" :
+            ' &nbsp;|&nbsp; <a href="' + baseUrl + "/api/confirm?page=cineradar&id=" + encodeURIComponent(m.id) +
+            "&titre=" + encodeURIComponent(m.titre) + "&pw=" + encodeURIComponent(motDePasse) +
+            '" style="color:#2B6A4F">Envoyer vers CinéRadar</a>') +
           '</div></div>';
       };
       const jamais = p.manquants.filter(function (m) { return m.jamaisVu; });
