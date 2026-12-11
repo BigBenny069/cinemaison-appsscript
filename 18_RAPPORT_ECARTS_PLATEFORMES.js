@@ -355,7 +355,11 @@ function genererEtEnvoyerRapportEcartsV1() {
     const ignores = chargerTitresIgnoresV1_(plateforme);
     const filtrerIgnores = function (liste, type) {
       return liste.filter(function (f) {
-        return !ignores.has(normaliserTitreIgnoresV1_(f.titre) + "|" + type);
+        const titreNorm = normaliserTitreIgnoresV1_(f.titre);
+        // Un titre « Fusionné avec une fiche existante » est enregistré avec le
+        // type ALIAS (pas SUGGESTION/AMBIGUITE) : on le masque aussi, sinon il
+        // revenait dans le mail tant que le collecteur n'avait pas repassé.
+        return !ignores.has(titreNorm + "|" + type) && !ignores.has(titreNorm + "|ALIAS");
       });
     };
     const ecarts = calculerEcartsRetraitDetailV1_(plateforme);
