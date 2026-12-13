@@ -112,22 +112,39 @@ function fermerErreursEnrichissementGuerieesV1_() {
     const suivi = initialiserSuiviErreursV41_(feuilleErreurs);
     const erreurs = feuilleErreurs.getDataRange().getValues();
     const aVerifier = {};
+    const webhookAVerifier = [];
     for (let i = 1; i < erreurs.length; i++) {
       const r = erreurs[i];
       if (String(r[suivi.h.Statut] || "").trim().toUpperCase() !== "ACTIVE") continue;
       if (String(r[suivi.h.Module] || "") !== "ENRICHISSEMENT") continue;
       const action = String(r[suivi.h.Action] || "");
+      // 13/12/2026 -- erreur « Échec relance immédiate depuis l'app : FILMxxxx » (WEBHOOK_APP) :
+      // si la fiche a été supprimée depuis, elle ne pourra jamais être retraitée donc
+      // l'erreur restait ACTIVE à vie (FILM1507). On la referme quand l'ID n'existe plus.
+      const messageErreur = String(r[suivi.h.Message] || "");
+      const mId = action === "WEBHOOK_APP" ? messageErreur.match(/^Échec relance immédiate depuis l'app : (\S+)$/) : null;
+      if (mId) { webhookAVerifier.push({ id: mId[1], message: messageErreur }); continue; }
       const m = action.match(/^FILM_LIGNE_(\d+)$/);
       if (!m) continue;
       const titreCite = String(r[suivi.h.Message] || "").match(/fiche "([^"]+)"/);
       aVerifier[action] = { ligne: Number(m[1]), titre: titreCite ? titreCite[1] : "" };
     }
     const actions = Object.keys(aVerifier);
-    if (actions.length === 0) return 0;
+    if (actions.length === 0 && webhookAVerifier.length === 0) return 0;
 
     const donnees = feuilleFilms.getDataRange().getValues();
     const h = headers_(donnees[0]);
     let refermees = 0;
+    webhookAVerifier.forEach(function(w) {
+      let existe = false;
+      for (let i = 1; i < donnees.length; i++) {
+        if (safeTrim_(get_(donnees[i], h, "ID")) === w.id) { existe = true; break; }
+      }
+      if (!existe) {
+        refermees += resoudreErreur_("ENRICHISSEMENT", "WEBHOOK_APP", w.message);
+        journal_("MAILS", "ERREUR_GUERIE_FERMEE", "OK", "WEBHOOK_APP | " + w.id + " | fiche supprimee depuis");
+      }
+    });
     actions.forEach(function(action) {
       const a = aVerifier[action];
       if (!a.titre) return;
