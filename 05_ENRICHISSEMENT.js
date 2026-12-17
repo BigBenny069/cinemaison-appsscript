@@ -883,6 +883,28 @@ function enrichirFilmsV4_(
         continue;
       }
 
+      // Fiche « à vérifier » côté TMDb (non reconnue, ou identification à
+      // confirmer) et non modifiée depuis : on ne la retente qu'une fois
+      // par 24 h. Avant, ces fiches (sans empreinte, donc vues comme
+      // « modifiées » à chaque passage) étaient reprises toutes les
+      // 10 minutes et occupaient tout le lot. Les corrections faites
+      // depuis l'app passent par reenrichirParIdSheetV1_ : non concernées.
+      if (
+        !modeRevision &&
+        !analyseIdentite.identiteModifiee &&
+        (
+          safeTrim_(get_(row, h, "EtatIdentification")) ===
+            "A_VERIFIER_TMDB" ||
+          etat === "A_VERIFIER_TMDB"
+        ) &&
+        moinsDe24HeuresV4_(
+          get_(row, h, "DernierEnrichissement")
+        )
+      ) {
+        ignores++;
+        continue;
+      }
+
       /**
        * Correctif V4.5.6 (04/09/2026) : chaque film est désormais traité
        * dans son propre try/catch. Avant ce correctif, une exception sur
