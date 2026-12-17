@@ -2813,6 +2813,27 @@ function enrichirLetterboxdEnAttenteV4() {
         continue;
       }
 
+      // Lien Letterboxd réel mais pas encore de note/votes : on ne
+      // revérifie qu'une fois par 24 h (sinon la même fiche est
+      // reprise à chaque passage, toutes les 10 minutes).
+      if (
+        aRecontroler &&
+        estUrlLetterboxdReelleV43_(url) &&
+        moinsDe24HeuresV4_(dernier)
+      ) {
+        continue;
+      }
+
+      // Fiche à vérifier côté TMDb, sans empreinte : même règle,
+      // une tentative par 24 h au maximum.
+      if (
+        problemeTmdb &&
+        !versionEnrichissement &&
+        moinsDe24HeuresV4_(dernier)
+      ) {
+        continue;
+      }
+
       const ancienMessageLetterboxd =
         /url letterboxd manquante/i.test(commentaire);
 
@@ -3018,6 +3039,9 @@ function estRaccordementAmelioreTraiteV456_(version) {
   const valeur = safeTrim_(version);
   const versions = [
     VERSION_ENRICHISSEMENT_V4,
+    VERSION_EMPREINTE_ENRICHISSEMENT_PRECEDENTE_9,
+    VERSION_EMPREINTE_ENRICHISSEMENT_PRECEDENTE_8,
+    VERSION_EMPREINTE_ENRICHISSEMENT_PRECEDENTE_7,
     VERSION_EMPREINTE_ENRICHISSEMENT_PRECEDENTE_6,
     VERSION_EMPREINTE_ENRICHISSEMENT_PRECEDENTE_5
   ];
