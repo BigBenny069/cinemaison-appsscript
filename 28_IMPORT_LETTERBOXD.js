@@ -41,12 +41,14 @@
  *     relancée jusqu'à "TERMINÉ" (garde de temps Apps Script ; elle
  *     reprend là où elle s'est arrêtée).
  *
- * CONVERSION (nouvelle répartition de Ben, 27/10/2026 ; avant : 1,5-2 / 2,5-3 / 3,5-4 / 4,5 / 5) :
- *   0,5 à 1,5    -> 1  J'aime pas      (⚠ jamais reproposé en suggestion)
- *   2 à 2,5      -> 2  Neutre
- *   3 à 3,5      -> 3  J'aime bien
- *   4 à 4,5      -> 4  J'adore
- *   5            -> 5  J'adore++
+ * CONVERSION (nouvelle répartition de Ben, 20/12/2026 ; avant : 0,5-1,5 / 2-2,5 / 3-3,5 / 4-4,5 / 5) :
+ *   0,5 à 1      -> 1  J'aime pas      (⚠ jamais reproposé en suggestion)
+ *   1,5 à 2      -> 2  Neutre
+ *   2,5 à 3      -> 3  J'aime bien
+ *   3,5 à 4      -> 4  J'adore
+ *   4,5 à 5      -> 5  Coup de cœur
+ *   (identique à AVIS_NIVEAUX de l'app, src/App.jsx. Les avis DÉJÀ enregistrés
+ *   gardent leur niveau ; calculerReconversionAvisLetterboxdV1_ n'est lancée qu'à la main.)
  *
  * SÉCURITÉS :
  *  - Un film qui a DÉJÀ un avis dans AVIS n'est jamais écrasé.
@@ -87,10 +89,10 @@ function lireNoteLetterboxdV1_(valeur) {
 function conversionNoteLetterboxdV1_(note) {
   const n = lireNoteLetterboxdV1_(note);
   if (!isFinite(n) || n <= 0 || n > 5) return null;
-  if (n <= 1.5) return 1;
-  if (n <= 2.5) return 2;
-  if (n <= 3.5) return 3;
-  if (n <= 4.5) return 4;
+  if (n <= 1) return 1;
+  if (n <= 2) return 2;
+  if (n <= 3) return 3;
+  if (n <= 4) return 4;
   return 5;
 }
 
@@ -254,7 +256,7 @@ function simulerImportNotesLetterboxdV1() {
   }
   Logger.log("=== SIMULATION import Letterboxd (rien n'est modifié) ===");
   Logger.log("Films à importer : " + (compte[1] + compte[2] + compte[3] + compte[4] + compte[5]) + " | notes illisibles : " + illisibles);
-  Logger.log("1 J'aime pas : " + compte[1] + " | 2 Neutre : " + compte[2] + " | 3 J'aime bien : " + compte[3] + " | 4 J'adore : " + compte[4] + " | 5 J'adore++ : " + compte[5]);
+  Logger.log("1 J'aime pas : " + compte[1] + " | 2 Neutre : " + compte[2] + " | 3 J'aime bien : " + compte[3] + " | 4 J'adore : " + compte[4] + " | 5 Coup de cœur : " + compte[5]);
 
   const apiKey = lireConfig_("TMDbApiKey", "");
   if (!apiKey) { Logger.log("TMDbApiKey manquante dans CONFIG."); return; }
