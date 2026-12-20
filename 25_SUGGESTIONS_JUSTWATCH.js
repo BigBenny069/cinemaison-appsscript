@@ -9,7 +9,7 @@
  * Version: 2.4 (29/10/2026)
  *   V2.4 : correctif 29/10/2026 -- colonne « Vu » retirée du Sheet (plus de poids double pour une fiche « vue »).
  *   V2.3 : avis de Ben sur ses films (onglet AVIS, 5 niveaux : J'aime pas, Neutre,
- *          J'aime bien, J'adore, J'adore++) pris en compte dans le calcul des goûts.
+ *          J'aime bien, J'adore, Coup de cœur) pris en compte dans le calcul des goûts.
  *   V2.2 : (1) note TMDb ignorée si moins de 50 votes (séries toutes neuves à 9.8/10) ;
  *          (2) synopsis coupés proprement (dernier mot entier + « … ») ;
  *          (3) genre moins dominant : réalisateur et acteurs connus passent devant.
@@ -267,7 +267,7 @@ function suggestionsCollecterPlateformeV1_(plateforme, nbJours) {
 
 const SUGGESTIONS_SEP_V2 = " | ";
 // Avis de Ben (onglet AVIS, écrit par l'app à la suppression d'une fiche ou via
-// "Mon avis"). 1 = J'aime pas, 2 = Neutre, 3 = J'aime bien, 4 = J'adore, 5 = J'adore++.
+// "Mon avis"). 1 = J'aime pas, 2 = Neutre, 3 = J'aime bien, 4 = J'adore, 5 = Coup de cœur.
 // Poids ajoutés au profil : genres, réalisateurs/acteurs (compteur), époque.
 const SUGGESTIONS_AVIS_ONGLET_V3 = "AVIS";
 const SUGGESTIONS_AVIS_POIDS_V3 = {
