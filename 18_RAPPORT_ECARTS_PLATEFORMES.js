@@ -13,7 +13,16 @@
  *             DERNIERES_SUGGESTIONS_PLATEFORMES (voir 09_WEBHOOK.gs),
  *             donc toujours la donnée du dernier scan de chaque
  *             plateforme, même si le scan remonte à plusieurs jours.
- * Version : 2.0
+ * Version : 2.1
+ *
+ * Correctif V2.1 (20/12/2026) : une fiche que Ben vient de « Fusionner avec une
+ * fiche existante » (alias enregistré dans STREAMING_IGNORES, colonne IDCible)
+ * APRÈS le dernier contrôle de la plateforme n'est plus signalée « à retirer /
+ * jamais rattachée » : l'alias ne joue qu'au prochain passage du collecteur, donc
+ * le rapport du lendemain matin relisait un contrôle plus ancien que la fusion et
+ * renvoyait un mail pour une fiche déjà traitée (cas FILM1704 « 36.15 code Père
+ * Noël », Shadowz, 19-20/12/2026). Dès qu'un nouveau contrôle est enregistré, la
+ * fiche est de nouveau jugée normalement (donc re-signalée si elle manque encore).
  *
  * Correctif V2.0 (29/10/2026) : fausse alerte « 11 à retirer » (Prime, 29/10). Deux
  * causes corrigées : (1) la confirmation « absente de 2 scans » comptait deux
@@ -204,6 +213,46 @@ function chargerTitresIgnoresV1_(plateforme) {
   }
 
   return ignores;
+}
+
+/**
+ * NOUVEAU (20/12/2026) -- logique PURE : parmi les lignes de STREAMING_IGNORES
+ * [TitreNormalise, Plateforme, Type, Date, IDCible], renvoie { IDFilm: true } pour
+ * les fiches de cette plateforme ciblées par un ALIAS (« Fusionner ») enregistré
+ * APRÈS l'heure du dernier contrôle (scanMs, en millisecondes). Sans heure de
+ * contrôle lisible, renvoie {} (comportement d'avant : rien n'est masqué).
+ */
+function idsFusionnesApresControleV1_(lignes, plateforme, scanMs) {
+  const ids = {};
+  if (!scanMs || isNaN(scanMs)) return ids;
+  (lignes || []).forEach(function (ligne) {
+    if (String(ligne[1] || "").trim() !== plateforme) return;
+    if (String(ligne[2] || "").trim() !== "ALIAS") return;
+    const idCible = String(ligne[4] || "").trim();
+    if (!idCible) return;
+    const brut = ligne[3];
+    const quand = Object.prototype.toString.call(brut) === "[object Date]" ? brut.getTime() : new Date(String(brut || "").trim()).getTime();
+    if (!isNaN(quand) && quand > scanMs) ids[idCible] = true;
+  });
+  return ids;
+}
+
+/**
+ * Lit STREAMING_IGNORES et applique idsFusionnesApresControleV1_ au contrôle
+ * daté « scanLe » (texte « yyyy-MM-dd HH:mm:ss », heure du script). Ne doit
+ * jamais bloquer le rapport : en cas de souci, renvoie {}.
+ */
+function lireIdsFusionnesApresControleV1_(plateforme, scanLe) {
+  try {
+    const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("STREAMING_IGNORES");
+    if (!feuille || feuille.getLastRow() < 2 || !scanLe) return {};
+    const scanMs = new Date(String(scanLe).replace(" ", "T")).getTime();
+    const lignes = feuille.getRange(2, 1, feuille.getLastRow() - 1, 5).getValues();
+    return idsFusionnesApresControleV1_(lignes, plateforme, scanMs);
+  } catch (e) {
+    Logger.log("RAPPORT_ECARTS : lecture des fusions récentes impossible pour " + plateforme + " -- " + e.message);
+    return {};
+  }
 }
 
 /**
@@ -592,7 +641,15 @@ function calculerEcartsRetraitDetailV1_(plateforme) {
   // du premier constat) -- une simple absence du jour est mémorisée
   // sans être encore signalée. Dès qu'une fiche réapparaît dans un
   // scan, son compteur est remis à zéro (fausse alerte résolue).
-  return { manquants: filtrerManquantsConfirmesV1_(plateforme, manquants, scanLe, !!scanSuspect), scanSuspect: scanSuspect };
+  // V2.1 (20/12/2026) -- le filtre ci-dessus garde son compteur intact ; on
+  // retire seulement du résultat les fiches fusionnées après ce contrôle (le
+  // collecteur ne les a pas encore revues avec leur alias).
+  const confirmes = filtrerManquantsConfirmesV1_(plateforme, manquants, scanLe, !!scanSuspect);
+  const fusionnes = lireIdsFusionnesApresControleV1_(plateforme, scanLe);
+  return {
+    manquants: confirmes.filter(function (m) { return !fusionnes[m.id]; }),
+    scanSuspect: scanSuspect,
+  };
 }
 
 /**
