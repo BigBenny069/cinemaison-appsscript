@@ -2687,6 +2687,34 @@ function testControleCanalUneFicheV4() {
 
 
 /**
+ * Test (21/12/2026) : contrôle Canal+ de 2 fiches précises pour vérifier
+ * l'heure de fin (colonne HeureDisponibiliteAuto). ÉCRIT dans ces 2 lignes
+ * uniquement, comme un contrôle normal. À lancer à la main.
+ *   FILM1545 Classe moyenne (heure attendue : 23h59)
+ *   FILM1606 Un Cerveau d'un milliard de dollars (05h00)
+ */
+function testHeureFinCanalDeuxFichesV1() {
+  const ids = ["FILM1545", "FILM1606"];
+  const sheet = getSheet_(SHEETS.FILMS);
+  const data = sheet.getDataRange().getValues();
+  const h = headers_(data[0]);
+
+  ids.forEach(function (id) {
+    for (let i = 1; i < data.length; i++) {
+      if (String(get_(data[i], h, "ID")).trim() !== id) continue;
+      const result = controleCanalLigneV4_(sheet, i + 1, data[i], h);
+      const apres = sheet.getRange(i + 1, 1, 1, data[0].length).getValues()[0];
+      Logger.log(id + " " + get_(data[i], h, "Titre") + " -> " + JSON.stringify(result) +
+        " | date=" + get_(apres, h, "DateDisponibiliteAuto") +
+        " | heure=" + get_(apres, h, "HeureDisponibiliteAuto"));
+      return;
+    }
+    Logger.log(id + " introuvable dans Films");
+  });
+}
+
+
+/**
  * Test sans écrire dans Films : montre les lignes qui seraient
  * sélectionnées lors du prochain contrôle quotidien.
  */
