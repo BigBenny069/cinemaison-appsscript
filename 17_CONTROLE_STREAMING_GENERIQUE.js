@@ -5,7 +5,16 @@
  * Rôle    : Diagnostic et import sécurisé des résultats officiels
  *           Netflix / Disney+ (équivalent générique de
  *           11_CONTROLE_PRIME_OFFICIEL.gs, laissé intact pour Prime).
- * Version : 1.5
+ * Version : 1.6
+ *
+ * Correctif V1.6 (21/12/2026) : heure de départ. Le collecteur Paramount+ envoie
+ * maintenant l'heure exacte de fin (convertie en heure de Paris) dans la colonne U
+ * HeureRetraitDetectee de CONTROLE_PARAMOUNT (via lib/controle-streaming-handler.js
+ * v1.1). Sur une date validée, elle est copiée dans Films.HeureDisponibiliteAuto
+ * (ex. « 23h59 ») et ajoutée au commentaire (" / Heure : …"). Netflix, Disney+ et
+ * Shadowz n'envoient pas d'heure : la cellule est alors vidée (pas d'ancienne heure
+ * qui traîne). Colonne absente de Films ou du contrôle : ignorée, rien ne casse.
+ * Même principe que 11_CONTROLE_PRIME_OFFICIEL.js v1.13. Demandé par Ben.
  *
  * Correctif V1.5 (18/10/2026) : plateforme PARAMOUNT (Paramount+) ajoutée à
  * PLATEFORMES_STREAMING_V1 (onglet CONTROLE_PARAMOUNT).
@@ -387,6 +396,11 @@ function traiterResultatsStreamingOfficielV1_(plateforme, ecrire) {
 
     const message = String(resultat[hResultats.Message] || "").trim();
     ecrireChampStreamingV1_(films, film.ligne, hFilms, "DateDisponibiliteAuto", dateRetrait);
+    // V1.6 : heure de départ (vide si la plateforme n'en donne pas).
+    const heure = heureDepartStreamingV1_(resultat, hResultats);
+    if (hFilms.HeureDisponibiliteAuto !== undefined) {
+      ecrireChampStreamingV1_(films, film.ligne, hFilms, "HeureDisponibiliteAuto", heure);
+    }
     ecrireChampStreamingV1_(films, film.ligne, hFilms, "SourceDisponibiliteAuto", config.sourceOfficielle);
     ecrireChampStreamingV1_(films, film.ligne, hFilms, "DernierControleDisponibilite", controleLe);
     ecrireChampStreamingV1_(films, film.ligne, hFilms, "StatutDisponibiliteAuto", "DATE_CONNUE");
@@ -398,7 +412,8 @@ function traiterResultatsStreamingOfficielV1_(plateforme, ecrire) {
     ecrireChampStreamingV1_(
       films, film.ligne, hFilms, "CommentaireDisponibilite",
       config.libellePlateforme + " officiel : " + message +
-      " / Date calculée : " + formaterDateStreamingV1_(dateRetrait)
+      " / Date calculée : " + formaterDateStreamingV1_(dateRetrait) +
+      (heure ? " / Heure : " + heure : "")
     );
     if (dateChangee) {
       ecrireChampStreamingV1_(films, film.ligne, hFilms, "DernierChangementDisponibilite", maintenant);
@@ -518,7 +533,9 @@ function lireResultatsStreamingV1_(controle) {
   if (derniereLigne < 1 || controle.getMaxColumns() < 20) return null;
 
   const nombreLignes = Math.max(1, derniereLigne);
-  const valeurs = controle.getRange(1, 14, nombreLignes, 7).getValues();
+  // V1.6 : 8 colonnes (N:U) quand la feuille les a -- la 8e est HeureRetraitDetectee.
+  const largeur = Math.min(8, controle.getMaxColumns() - 13);
+  const valeurs = controle.getRange(1, 14, nombreLignes, largeur).getValues();
   let positionEntete = -1;
   for (let i = 0; i < Math.min(2, valeurs.length); i++) {
     if (String(valeurs[i][0] || "").trim() === "IDFilm") {
@@ -588,6 +605,13 @@ function memeDateStreamingV1_(valeurA, valeurB) {
 
 function formaterDateStreamingV1_(date) {
   return Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyy-MM-dd");
+}
+
+// V1.6 : heure de départ lue dans la ligne de CONTROLE_<PLATEFORME> ("" si absente).
+function heureDepartStreamingV1_(resultat, hResultats) {
+  return hResultats.HeureRetraitDetectee !== undefined
+    ? String(resultat[hResultats.HeureRetraitDetectee] || "").trim()
+    : "";
 }
 
 function ecrireChampStreamingV1_(feuille, ligne, index, nomColonne, valeur) {
