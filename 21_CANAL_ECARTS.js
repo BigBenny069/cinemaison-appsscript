@@ -10,7 +10,11 @@
  *           disponibilité, plateforme, raison probable, et un lien
  *           "Retirer de CinéMaison" (même page de confirmation que le
  *           rapport "Écarts plateformes", api/confirm.js?page=remove).
- * Version : 1.5 (03/11/2026)
+ * Version : 1.6 (22/12/2026)
+ *
+ * V1.6 (22/12/2026) : code de chaîne 50615 ajouté (FRANCE.TV) dans CANAL_CHAINES_CONNUES_V1,
+ * comme dans l'application (FILM1717 La Valse des pantins, FILM1718 Brazil : Canal+ y affiche
+ * le logo France.tv). Avant, ce code apparaissait comme « chaîne inconnue » dans le mail.
  *
  * V1.5 (03/11/2026) : la page "Ma Liste" de Canal+ plafonne ce qu'elle affiche
  * (liste longue) : les derniers films ajoutés peuvent être bien dans la liste
@@ -68,7 +72,7 @@ const CANAL_ECARTS_FEUILLE_V1 = "CANAL_ECARTS";
 // Codes de chaîne déjà référencés dans l'application (CANAL_CHAINES_V1).
 const CANAL_CHAINES_CONNUES_V1 = {
   "50001": "CANAL+", "50002": "CINÉ+OCS", "50007": "ACTION", "50008": "ARTE",
-  "50016": "COMÉDIE+", "50026": "FRANCE.TV", "50027": "FRANCE.TV", "50073": "FRANCE.TV", "50154": "RMC STORY", "50035": "M6/M6+", "50049": "PARIS PREMIÈRE",
+  "50016": "COMÉDIE+", "50026": "FRANCE.TV", "50027": "FRANCE.TV", "50073": "FRANCE.TV", "50615": "FRANCE.TV", "50154": "RMC STORY", "50035": "M6/M6+", "50049": "PARIS PREMIÈRE",
   "50052": "RTL9", "50055": "SÉRIE CLUB", "50060": "TÉVA", "50061": "MYTF1",
   "50071": "W9", "50076": "POLAR+", "50254": "CANAL+ SÉRIES", "50662": "PARAMOUNT+",
   "50696": "APPLE TV", "50780": "INSOMNIA", "50889": "HBO MAX", "50943": "NOVO19",
