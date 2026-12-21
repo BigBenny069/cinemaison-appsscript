@@ -3,8 +3,17 @@
  * CinéMaison V4
  * Script  : 11_CONTROLE_PRIME_OFFICIEL.gs
  * Rôle    : Diagnostic et import sécurisé des résultats Prime Video officiels
- * Version : 1.12 (01/11/2026)
+ * Version : 1.13 (21/12/2026)
  * ============================================================
+ *
+ * Correctif V1.13 (21/12/2026) : HEURE de départ. Quand Prime affiche un délai
+ * en heures, prime.js (v2.31) + lib/controle-prime-handler.js (v1.2) écrivent
+ * l'heure ("19h20" ou "vers 19h") dans la colonne U de CONTROLE_PRIME
+ * (HeureRetraitDetectee). Une date validée la recopie ici dans
+ * HeureDisponibiliteAuto (colonne AZ de Films, texte brut) ; sans heure (délai
+ * en jours) la cellule est vidée ; elle l'est aussi quand la date automatique
+ * est effacée. Colonne absente de Films ou de CONTROLE_PRIME : ignorée sans
+ * erreur. La validation des messages/dates est inchangée.
  *
  * Correctif V1.12 (01/11/2026) : une fiche détectée INCLUS sans date de
  * départ par Prime, dont la date de fin automatique tombe LE JOUR MÊME du
@@ -472,6 +481,9 @@ function traiterResultatsPrimeOfficielV110_(ecrire) {
         return;
       }
       ecrireChampPrimeV110_(films, film.ligne, hFilms, "DateDisponibiliteAuto", "");
+      if (hFilms.HeureDisponibiliteAuto !== undefined) {
+        ecrireChampPrimeV110_(films, film.ligne, hFilms, "HeureDisponibiliteAuto", ""); // V1.13
+      }
       ecrireChampPrimeV110_(films, film.ligne, hFilms, "SourceDisponibiliteAuto", "");
       ecrireChampPrimeV110_(films, film.ligne, hFilms, "StatutDisponibiliteAuto", "");
       ecrireChampPrimeV110_(films, film.ligne, hFilms, "StatutDisponibilite", "");
@@ -737,6 +749,10 @@ function traiterResultatsPrimeOfficielV110_(ecrire) {
 
     ecrireChampPrimeV110_(films, film.ligne, hFilms,
       "DateDisponibiliteAuto", dateRetrait);
+    // V1.13 : heure de départ (vide si Prime n'a donné qu'un délai en jours).
+    if (hFilms.HeureDisponibiliteAuto !== undefined) {
+      ecrireChampPrimeV110_(films, film.ligne, hFilms, "HeureDisponibiliteAuto", heureDepart_(resultat, hResultats));
+    }
     ecrireChampPrimeV110_(films, film.ligne, hFilms,
       "SourceDisponibiliteAuto", PRIME_SOURCE_OFFICIELLE_V110);
     ecrireChampPrimeV110_(films, film.ligne, hFilms,
@@ -752,7 +768,8 @@ function traiterResultatsPrimeOfficielV110_(ecrire) {
     ecrireChampPrimeV110_(films, film.ligne, hFilms,
       "CommentaireDisponibilite",
       "Prime Video officiel : " + message + " / Date calculée : " +
-      formaterDatePrimeV110_(dateRetrait));
+      formaterDatePrimeV110_(dateRetrait) +
+      (heureDepart_(resultat, hResultats) ? " / Heure : " + heureDepart_(resultat, hResultats) : ""));
     if (dateChangee) {
       ecrireChampPrimeV110_(films, film.ligne, hFilms,
         "DernierChangementDisponibilite", maintenant);
@@ -1134,6 +1151,13 @@ function formaterDatePrimeV110_(date) {
 
 
 
+
+// V1.13 : heure de départ lue dans la ligne de CONTROLE_PRIME ("" si absente).
+function heureDepart_(resultat, hResultats) {
+  return hResultats.HeureRetraitDetectee !== undefined
+    ? String(resultat[hResultats.HeureRetraitDetectee] || "").trim()
+    : "";
+}
 
 function ecrireChampPrimeV110_(feuille, ligne, index, nomColonne, valeur) {
   feuille.getRange(ligne, index[nomColonne] + 1).setValue(valeur);
