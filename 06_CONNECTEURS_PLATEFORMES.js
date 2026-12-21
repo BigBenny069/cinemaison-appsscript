@@ -1281,6 +1281,23 @@ function controleCanalLigneV4_(sheet, rowNumber, row, h) {
     );
 
 
+    // V4.10.0 (21/12/2026) : heure de fin (heure de Paris) renvoyée par le Worker
+    // v3.10+, écrite sous la forme "05h00" dans la colonne HeureDisponibiliteAuto
+    // (ignorée sans erreur si la colonne n'existe pas encore). Vidée si Canal+
+    // ne donne pas d'heure, pour ne jamais garder l'heure d'un ancien contrôle.
+    const heureFinCanal = /^\d{2}:\d{2}$/.test(String(res.heureDisponibilite || ""))
+      ? String(res.heureDisponibilite).replace(":", "h")
+      : "";
+    setProtected_(
+      sheet,
+      rowNumber,
+      h,
+      "HeureDisponibiliteAuto",
+      heureFinCanal,
+      { force: true }
+    );
+
+
     setProtected_(
       sheet,
       rowNumber,
