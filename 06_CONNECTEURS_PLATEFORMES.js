@@ -3,10 +3,17 @@
  * CinéMaison V4
  * Script : 06_CONNECTEURS_PLATEFORMES.gs
  * Rôle   : Connecteurs plateformes — CANAL+ uniquement
- * Version: 4.9.5
+ * Version: 4.10.0
  * Dépendances : 00_CONFIG.gs, 01_UTILS.gs,
- *               Worker Cloudflare CANAL+ V3.7
+ *               Worker Cloudflare CANAL+ V3.10 (heure de fin)
  * ============================================================
+ *
+ * V4.10.0 (21/12/2026) -- Nouveauté : HEURE de fin de disponibilité Canal+. Le Worker
+ * v3.10 renvoie heureDisponibilite (heure de Paris) ; controleCanalLigneV4_ l'écrit
+ * "05h00" dans la colonne HeureDisponibiliteAuto (colonne AZ de Films, texte brut),
+ * vidée si Canal+ ne donne pas d'heure. Affichée sur la fiche détaillée de l'app.
+ * Ajout de la fonction de test testHeureFinCanalDeuxFichesV1 (FILM1545 / FILM1606).
+ * Cas Ben : un film qui finit le 22/12 à 05h00 était lu comme « le soir du 22 ».
  *
  * V4.9.5 (01/11/2026) -- Correctif : la fonction de test testCanalEnrichCloudflare() interrogeait un
  * ancien film (Fury 4778458_50035) ; elle utilise maintenant le Fury de la liste de Ben
