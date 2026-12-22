@@ -3,7 +3,17 @@
  * CinéMaison V4
  * Script : 05_ENRICHISSEMENT.gs
  * Rôle   : Orchestration TMDb + Letterboxd
- * Version: 4.6.7
+ * Version: 4.6.8
+ *
+ * Correctif V4.6.8 (22/12/2026) : une affiche changée à la main (bouton « Changer l'affiche »
+ * de l'app, ou à la main dans le Sheet) était réécrite par celle de TMDb dès l'enregistrement
+ * suivant : l'app envoie toujours titre + année, ce qui lance le ré-enrichissement immédiat,
+ * qui force alors la réécriture de tout (identiteModifiee mis à true sans comparer). Cas
+ * signalé par Ben : FILM1723 Disclosure Day (affiche remise à celle de TMDb à 15h19).
+ * Désormais l'AFFICHE SEULE n'est réécrite que si elle est vide, en mode révision, ou si
+ * l'identité du film a VRAIMENT changé (titre/année/type/TMDbID/IMDbID différents de la
+ * dernière empreinte). Tout le reste (synopsis, notes, durée, bande-annonce, etc.) est
+ * mis à jour comme avant. Demandé par Ben : « ne protège que l'affiche ».
  *
  * Correctif V4.6.7 (02/11/2026) : colonne facultative TMDbSerie (voir 02_TMDB.gs V4.7.0) -- l'identifiant
  * TMDb d'un film classé série par TMDb est lu sur /tv ; sa redirection Letterboxd /tmdb/ n'est
@@ -1149,6 +1159,15 @@ function enrichirUneLigneV4_(
   const forcerReecritureTmdb =
     !!modeRevision || identiteModifiee;
 
+  // V4.6.8 : l'affiche n'est forcée que si l'identité a VRAIMENT changé. Le ré-enrichissement
+  // immédiat (webhook de l'app) met identiteModifiee à true sans comparer : on garde alors
+  // le résultat réel de la comparaison, mémorisé dans identiteReelleModifiee.
+  const forcerAfficheTmdb =
+    !!modeRevision ||
+    (analyseIdentite.identiteReelleModifiee !== undefined
+      ? !!analyseIdentite.identiteReelleModifiee
+      : identiteModifiee);
+
   const titre =
     cleanTitle_(
       get_(row, h, "Titre")
@@ -1292,7 +1311,8 @@ function enrichirUneLigneV4_(
         h,
         tmdb,
         forcerReecritureTmdb,
-        tmdbId
+        tmdbId,
+        forcerAfficheTmdb
       );
 
       // DIAGNOSTIC (04/11/2026) -- fiche TMDb "valide" mais sans affiche ni
@@ -1485,16 +1505,23 @@ function ecrireResultatTmdbV4_(
   h,
   tmdb,
   forcerReecriture,
-  ancienTmdbId
+  ancienTmdbId,
+  forcerAffiche
 ) {
-  setProtected_(
-    sheet,
-    rowNumber,
-    h,
-    "Affiche",
-    tmdb.affiche,
-    { force: forcerReecriture }
-  );
+  // V4.6.8 : l'affiche déjà présente n'est remplacée que si forcerAffiche (identité réellement
+  // changée ou mode révision). Un appelant qui ne passe pas ce paramètre garde l'ancien comportement.
+  const afficheForcee = forcerAffiche === undefined ? forcerReecriture : !!forcerAffiche;
+  const afficheActuelle = get_(sheet.getRange(rowNumber, 1, 1, sheet.getLastColumn()).getValues()[0], h, "Affiche");
+  if (afficheForcee || isBlank_(afficheActuelle)) {
+    setProtected_(
+      sheet,
+      rowNumber,
+      h,
+      "Affiche",
+      tmdb.affiche,
+      { force: afficheForcee }
+    );
+  }
 
   setProtected_(
     sheet,
@@ -2172,6 +2199,7 @@ function forcerReenrichissementFicheParCleV452_(recherche) {
     const rowNumber = index + 1;
     const analyse = analyserIdentiteEnrichissementV45_(row, h);
 
+    analyse.identiteReelleModifiee = !!analyse.identiteModifiee; // V4.6.8 : résultat réel avant forçage
     analyse.modifiee = true;
     analyse.identiteModifiee = true;
     analyse.champsRechercheModifies = true;
