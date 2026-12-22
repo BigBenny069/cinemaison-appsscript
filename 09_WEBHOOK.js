@@ -7,7 +7,14 @@
  *          cycle programmé toutes les 5 min, donc sans avoir besoin
  *          d'un PC allumé ou du Sheet ouvert). Reçoit aussi les réglages
  *          du résumé quotidien par email (V1.1).
- * Version: 2.33
+ * Version: 2.34
+ *
+ * Correctif V2.34 (22/12/2026) : une affiche changée à la main était encore réécrite par celle de
+ * TMDb à chaque enregistrement depuis l'app (cas FILM1723 Disclosure Day, 20h42 -> 20h43). Le
+ * correctif de 05_ENRICHISSEMENT.js v4.6.8 ne couvrait pas ce chemin : reenrichirParIdSheetV1_
+ * mettait identiteModifiee à true sans garder le résultat réel de la comparaison. Il est
+ * maintenant mémorisé (identiteReelleModifiee), et seule l'AFFICHE en tient compte : réécrite
+ * uniquement si vide ou si l'identité a vraiment changé. Le reste est mis à jour comme avant.
  *
  * Correctif V2.33 (27/10/2026) : nouvelles actions doPost "canalPropositionsLister" et
  * "canalPropositionsAppliquer" (page de choix des changements de statut Canal+, voir
@@ -2074,6 +2081,7 @@ function reenrichirParIdSheetV1_(idSheet) {
       if (valeurId === safeTrim_(idSheet)) {
         const rowNumber = i + 1;
         const analyse = analyserIdentiteEnrichissementV45_(row, h);
+        analyse.identiteReelleModifiee = !!analyse.identiteModifiee; // V2.34 : résultat réel, avant forçage
         analyse.modifiee = true;
         analyse.identiteModifiee = true;
         // 25/11/2026 -- FILM1543 : on forçait aussi « titre/année modifiés », ce qui
