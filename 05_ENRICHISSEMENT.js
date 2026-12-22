@@ -3,7 +3,12 @@
  * CinéMaison V4
  * Script : 05_ENRICHISSEMENT.gs
  * Rôle   : Orchestration TMDb + Letterboxd
- * Version: 4.6.8
+ * Version: 4.6.9
+ *
+ * Correctif V4.6.9 (22/12/2026) : la protection de l'affiche (V4.6.8) ne s'applique plus au
+ * « forçage » explicite depuis le menu du Sheet (forcerReenrichissementFicheParCleV452_) : un
+ * forçage demandé à la main réécrit tout, affiche comprise, comme avant. Elle reste active pour
+ * l'enregistrement depuis l'app (09_WEBHOOK.js v2.34, qui alimente identiteReelleModifiee).
  *
  * Correctif V4.6.8 (22/12/2026) : une affiche changée à la main (bouton « Changer l'affiche »
  * de l'app, ou à la main dans le Sheet) était réécrite par celle de TMDb dès l'enregistrement
@@ -2199,7 +2204,6 @@ function forcerReenrichissementFicheParCleV452_(recherche) {
     const rowNumber = index + 1;
     const analyse = analyserIdentiteEnrichissementV45_(row, h);
 
-    analyse.identiteReelleModifiee = !!analyse.identiteModifiee; // V4.6.8 : résultat réel avant forçage
     analyse.modifiee = true;
     analyse.identiteModifiee = true;
     analyse.champsRechercheModifies = true;
