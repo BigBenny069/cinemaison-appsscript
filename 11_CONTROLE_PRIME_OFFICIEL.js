@@ -3,8 +3,15 @@
  * CinéMaison V4
  * Script  : 11_CONTROLE_PRIME_OFFICIEL.gs
  * Rôle    : Diagnostic et import sécurisé des résultats Prime Video officiels
- * Version : 1.13 (21/12/2026)
+ * Version : 1.14 (23/12/2026)
  * ============================================================
+ *
+ * Correctif V1.14 (23/12/2026) : colonne DateArrivee. Quand une fiche passe de
+ * "Bientôt disponible" à disponible (Inclus, VOD...), la date d'arrivée prévue
+ * (DateDisponibiliteAuto, avant qu'elle soit remplacée par la date de départ) est
+ * recopiée dans DateArrivee (jamais dans le futur : sinon le jour du contrôle).
+ * Sert à la rangée "Vient d'arriver" de l'app (72 h). Sans colonne DateArrivee
+ * dans Films, rien n'est écrit (aucun risque). Demandé par Ben.
  *
  * Correctif V1.13 (21/12/2026) : HEURE de départ. Quand Prime affiche un délai
  * en heures, prime.js (v2.31) + lib/controle-prime-handler.js (v1.2) écrivent
@@ -459,6 +466,17 @@ function traiterResultatsPrimeOfficielV110_(ecrire) {
         "  [StatutAcces] " + idFilm + " : " + (film.valeurs[hFilms.StatutAcces] || "(vide)") +
         " -> " + nouveauStatutAcces
       );
+      // V1.14 : mémorise le jour d'arrivée (voir en-tête).
+      if (hFilms.DateArrivee !== undefined &&
+          String(film.valeurs[hFilms.StatutAcces] || "").trim() === "Bientôt disponible" &&
+          nouveauStatutAcces !== "Bientôt disponible") {
+        const fuseauArr = Session.getScriptTimeZone();
+        const jourCtl = Utilities.formatDate(jourControle, fuseauArr, "yyyy-MM-dd");
+        const prevue = normaliserDate_(film.valeurs[hFilms.DateDisponibiliteAuto]);
+        const jourArr = (/^\d{4}-\d{2}-\d{2}$/.test(prevue) && prevue <= jourCtl) ? prevue : jourCtl;
+        ecrireChampPrimeV110_(films, film.ligne, hFilms, "DateArrivee", jourArr);
+        Logger.log("  [DateArrivee] " + idFilm + " : " + jourArr);
+      }
       ecrireChampPrimeV110_(films, film.ligne, hFilms, "StatutAcces", nouveauStatutAcces);
     }
 
