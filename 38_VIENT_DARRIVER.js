@@ -3,9 +3,15 @@
  * CinéMaison V4
  * Script  : 38_VIENT_DARRIVER.js
  * Rôle    : Mail du matin « Vient d'arriver » + colonne DateArrivee
- * Version : 1.0 (23/12/2026)
+ * Version : 1.1 (24/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 11_CONTROLE_PRIME_OFFICIEL.js (V1.14)
  * ============================================================
+ *
+ * Correctif V1.1 (24/12/2026) : le déclencheur de 8h appelait la fonction avec un
+ * objet "événement" que le code prenait pour l'ordre "forcer l'envoi" -> mail
+ * "Test : rien n'arrive aujourd'hui" envoyé tous les matins même sans film
+ * (vu par Ben à 8h11). Le déclencheur appelle maintenant une fonction sans
+ * paramètre ; seul testerMailVientDarriverV1() force l'envoi.
  *
  * Demandé par Ben (23/12/2026) : ne pas rater le jour J d'un film « Bientôt
  * disponible ». Deux morceaux :
@@ -47,7 +53,7 @@ function ajouterColonneDateArriveeV1() {
 
 function installerDeclencheurVientDarriverV1() {
   supprimerDeclencheurVientDarriverV1();
-  ScriptApp.newTrigger("envoyerMailVientDarriverV1")
+  ScriptApp.newTrigger("envoyerMailVientDarriverQuotidienV1")
     .timeBased().everyDays(1).atHour(VIENT_DARRIVER_HEURE_V1).create();
   Logger.log("Mail « Vient d'arriver » programmé vers " + VIENT_DARRIVER_HEURE_V1 + "h.");
 }
@@ -55,7 +61,7 @@ function installerDeclencheurVientDarriverV1() {
 
 function supprimerDeclencheurVientDarriverV1() {
   ScriptApp.getProjectTriggers().forEach(function(t) {
-    if (t.getHandlerFunction() === "envoyerMailVientDarriverV1") ScriptApp.deleteTrigger(t);
+    if ((t.getHandlerFunction() === "envoyerMailVientDarriverV1" || t.getHandlerFunction() === "envoyerMailVientDarriverQuotidienV1")) ScriptApp.deleteTrigger(t);
   });
 }
 
@@ -91,7 +97,14 @@ function filmsArrivesAujourdHuiV1_() {
 }
 
 
+/** Appelée par le déclencheur de 8h : jamais d'envoi forcé. */
+function envoyerMailVientDarriverQuotidienV1() {
+  return envoyerMailVientDarriverV1(false);
+}
+
+
 function envoyerMailVientDarriverV1(forcer) {
+  forcer = (forcer === true);
   try {
     if (!forcer && String(lireConfig_("VientDarriverMailActif", "OUI")).trim().toUpperCase() === "NON") {
       journal_("VIENT_DARRIVER", "ENVOI", "IGNORE", "VientDarriverMailActif = NON");
