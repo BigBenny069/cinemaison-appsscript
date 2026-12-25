@@ -4,9 +4,12 @@
  * Script  : 39_MAIL_CHANGEMENTS_STATUT.js
  * Rôle    : Mail "Changements de statut" -- un film Inclus passe en VOD / Indispo /
  *           Abonnement complémentaire (affiche, titre, année, "Inclus -> ...").
- * Version : 1.1 (25/12/2026)
+ * Version : 1.2 (25/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 09_WEBHOOK.js (V2.35), 15_DIGEST_EMAIL.js
  * ============================================================
+ *
+ * Correctif V1.2 (25/12/2026) : "Bientôt disponible -> Inclus" est aussi signalé (partie "De nouveau
+ * inclus"). Demandé par Ben.
  *
  * Correctif V1.1 (25/12/2026) : le mail signale aussi les retours vers Inclus (VOD, Indispo
  * ou Abonnement complémentaire -> Inclus), dans une partie à part "De nouveau inclus".
@@ -30,9 +33,9 @@
 const CHANGEMENTS_STATUT_MEMOIRE_CLE_V1 = "CHANGEMENTS_STATUT_MAILES_V1";
 
 
-/** Garde les changements "Inclus -> autre chose" (sortie) et "VOD / Indispo / Abonnement complémentaire -> Inclus" (retour). */
+/** Garde les changements "Inclus -> autre chose" (sortie) et "VOD / Indispo / Abonnement complémentaire / Bientôt disponible -> Inclus" (retour). */
 function filtrerChangementsDepuisInclusV1_(details) {
-  const DEPART_RETOUR = ["VOD", "Indispo", "Abonnement complémentaire"];
+  const DEPART_RETOUR = ["VOD", "Indispo", "Abonnement complémentaire", "Bientôt disponible"];
   return ((details && details.changementsStatut) || []).filter(function(f) {
     if (!f) return false;
     const avant = String(f.statutAvant || "").trim();
