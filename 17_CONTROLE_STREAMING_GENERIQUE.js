@@ -5,7 +5,10 @@
  * Rôle    : Diagnostic et import sécurisé des résultats officiels
  *           Netflix / Disney+ (équivalent générique de
  *           11_CONTROLE_PRIME_OFFICIEL.gs, laissé intact pour Prime).
- * Version : 1.6
+ * Version : 1.7
+ *
+ * Correctif V1.7 (25/12/2026) : chaque changement de statut transmet aussi annee / statutAvant /
+ * statutApres, pour le mail "Changements de statut" (39_MAIL_CHANGEMENTS_STATUT.js).
  *
  * Correctif V1.6 (21/12/2026) : heure de départ. Le collecteur Paramount+ envoie
  * maintenant l'heure exacte de fin (convertie en heure de Paris) dans la colonne U
@@ -290,6 +293,9 @@ function traiterResultatsStreamingOfficielV1_(plateforme, ecrire) {
     if (nouveauStatutAcces) {
       changementsStatut++;
       details.changementsStatut.push(Object.assign(detailFiche_(film, idFilm), {
+        annee: hFilms.Annee !== undefined ? (film.valeurs[hFilms.Annee] || "") : "",
+        statutAvant: String(film.valeurs[hFilms.StatutAcces] || "").trim(),
+        statutApres: nouveauStatutAcces,
         raison: "statut : " + (String(film.valeurs[hFilms.StatutAcces] || "").trim() || "(vide)") + " &rarr; <span style=\"font-weight:bold\">" + nouveauStatutAcces + "</span>",
       }));
     }
