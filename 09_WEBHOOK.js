@@ -7,7 +7,12 @@
  *          cycle programmé toutes les 5 min, donc sans avoir besoin
  *          d'un PC allumé ou du Sheet ouvert). Reçoit aussi les réglages
  *          du résumé quotidien par email (V1.1).
- * Version: 2.34
+ * Version: 2.35
+ *
+ * Correctif V2.35 (25/12/2026) : après chaque contrôle (Prime, Netflix, Disney+, Shadowz,
+ * Paramount+), envoie le mail "Changements de statut" (39_MAIL_CHANGEMENTS_STATUT.js) quand un
+ * film Inclus passe en VOD / Indispo / Abonnement complémentaire. Demandé par Ben.
+ *
  *
  * Correctif V2.34 (22/12/2026) : une affiche changée à la main était encore réécrite par celle de
  * TMDb à chaque enregistrement depuis l'app (cas FILM1723 Disclosure Day, 20h42 -> 20h43). Le
@@ -1037,6 +1042,7 @@ function traiterLancerVerificationControlePrimeV1_(corps) {
 
   const resume = verifierResultatsPrimeOfficielSansEcriture();
   sauvegarderDernierDetailControleV1_("PRIME", resume.details);
+  envoyerMailChangementsStatutV1_("PRIME VIDEO", resume.details);
 
   const destinataires = destinatairesPourService_("AjoutAutoPrime");
   const aValider = controleAQuelqueChoseAValiderV1_(resume);
@@ -1211,6 +1217,7 @@ function traiterLancerVerificationControleStreamingV1_(corps) {
 
   const resume = verifierResultatsStreamingOfficielSansEcriture(plateforme);
   sauvegarderDernierDetailControleV1_(plateforme, resume.details);
+  envoyerMailChangementsStatutV1_(plateforme, resume.details);
 
   const destinataires = destinatairesPourService_("AjoutAutoPrime");
   const aValider = controleAQuelqueChoseAValiderV1_(resume);

@@ -3,8 +3,12 @@
  * CinéMaison V4
  * Script  : 11_CONTROLE_PRIME_OFFICIEL.gs
  * Rôle    : Diagnostic et import sécurisé des résultats Prime Video officiels
- * Version : 1.14 (23/12/2026)
+ * Version : 1.15 (25/12/2026)
  * ============================================================
+ *
+ * Correctif V1.15 (25/12/2026) : chaque changement de statut transmet aussi l'année, le statut
+ * d'avant et le statut d'après (champs annee / statutAvant / statutApres), pour le mail
+ * "Changements de statut" (39_MAIL_CHANGEMENTS_STATUT.js). Rien d'autre ne change.
  *
  * Correctif V1.14 (23/12/2026) : colonne DateArrivee. Quand une fiche passe de
  * "Bientôt disponible" à disponible (Inclus, VOD...), la date d'arrivée prévue
@@ -450,6 +454,9 @@ function traiterResultatsPrimeOfficielV110_(ecrire) {
     if (nouveauStatutAcces) {
       changementsStatut++;
       details.changementsStatut.push(Object.assign(detailFiche_(film, idFilm), {
+        annee: hFilms.Annee !== undefined ? (film.valeurs[hFilms.Annee] || "") : "",
+        statutAvant: String(film.valeurs[hFilms.StatutAcces] || "").trim(),
+        statutApres: nouveauStatutAcces,
         raison: "statut : " + (String(film.valeurs[hFilms.StatutAcces] || "").trim() || "(vide)") + " &rarr; <span style=\"font-weight:bold\">" + nouveauStatutAcces + "</span>",
       }));
     }
