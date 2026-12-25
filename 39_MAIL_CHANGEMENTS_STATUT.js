@@ -4,13 +4,17 @@
  * Script  : 39_MAIL_CHANGEMENTS_STATUT.js
  * Rôle    : Mail "Changements de statut" -- un film Inclus passe en VOD / Indispo /
  *           Abonnement complémentaire (affiche, titre, année, "Inclus -> ...").
- * Version : 1.0 (25/12/2026)
+ * Version : 1.1 (25/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 09_WEBHOOK.js (V2.35), 15_DIGEST_EMAIL.js
  * ============================================================
  *
+ * Correctif V1.1 (25/12/2026) : le mail signale aussi les retours vers Inclus (VOD, Indispo
+ * ou Abonnement complémentaire -> Inclus), dans une partie à part "De nouveau inclus".
+ * Demandé par Ben.
+ *
  * Demandé par Ben (25/12/2026) : être prévenu quand un film qui était Inclus ne l'est
  * plus, sur toutes les plateformes contrôlées (Prime, Netflix, Disney+, Shadowz,
- * Paramount+). Les retours vers Inclus ne sont pas signalés ici.
+ * Paramount+), et aussi les retours vers Inclus (V1.1).
  *
  * Appelé juste après chaque contrôle (simulation) par 09_WEBHOOK.js, avec le détail
  * des changements de statut détectés. Les statuts ne sont écrits dans le Sheet qu'à la
@@ -26,12 +30,15 @@
 const CHANGEMENTS_STATUT_MEMOIRE_CLE_V1 = "CHANGEMENTS_STATUT_MAILES_V1";
 
 
-/** Garde seulement les changements "Inclus -> autre chose". */
+/** Garde les changements "Inclus -> autre chose" (sortie) et "VOD / Indispo / Abonnement complémentaire -> Inclus" (retour). */
 function filtrerChangementsDepuisInclusV1_(details) {
+  const DEPART_RETOUR = ["VOD", "Indispo", "Abonnement complémentaire"];
   return ((details && details.changementsStatut) || []).filter(function(f) {
-    return f && String(f.statutAvant || "").trim() === "Inclus" &&
-           String(f.statutApres || "").trim() !== "" &&
-           String(f.statutApres || "").trim() !== "Inclus";
+    if (!f) return false;
+    const avant = String(f.statutAvant || "").trim();
+    const apres = String(f.statutApres || "").trim();
+    if (!apres || avant === apres) return false;
+    return avant === "Inclus" || (apres === "Inclus" && DEPART_RETOUR.indexOf(avant) !== -1);
   });
 }
 
@@ -62,7 +69,7 @@ function envoyerMailChangementsStatutV1_(plateforme, details) {
     }
     MailApp.sendEmail({
       to: destinataires,
-      subject: "CinéMaison - V2 - " + cle + " : " + nouveaux.length + " film(s) ne sont plus inclus",
+      subject: "CinéMaison - V2 - " + cle + " : " + nouveaux.length + " changement(s) de statut",
       htmlBody: construireHtmlChangementsStatutV1_(cle, nouveaux)
     });
     journal_("CHANGEMENTS_STATUT", cle, "OK", "Films=" + nouveaux.length);
@@ -91,22 +98,31 @@ function ecrireMemoireChangementsStatutV1_(memoire) {
 
 function construireHtmlChangementsStatutV1_(plateforme, films) {
   const e = escaperHtmlDigestV1_;
-  const lignes = films.map(function(f) {
+  const ligne = function(f) {
     const img = f.affiche
       ? '<img src="' + e(f.affiche) + '" width="60" style="border-radius:4px;display:block" alt="">'
       : "";
+    const retour = String(f.statutApres || "").trim() === "Inclus";
     return '<tr><td style="padding:8px 12px 8px 0;vertical-align:top;width:64px">' + img + '</td>' +
       '<td style="padding:8px 0;vertical-align:middle">' +
       '<div style="font-family:Georgia,serif;font-size:17px;font-weight:bold;color:#1a1a1a">' + e(f.titre || f.id) +
       (f.annee ? ' <span style="font-weight:normal;color:#777">(' + e(f.annee) + ')</span>' : '') + '</div>' +
       '<div style="font-family:Arial,sans-serif;font-size:13px;color:#3A2E22;margin-top:4px">' +
-      e(f.statutAvant) + ' &rarr; <b>' + e(f.statutApres) + '</b></div></td></tr>';
-  }).join("");
+      e(f.statutAvant) + ' &rarr; <b style="color:' + (retour ? '#2E9E62' : '#B5542A') + '">' + e(f.statutApres) + '</b></div></td></tr>';
+  };
+  const partie = function(titre, liste) {
+    if (liste.length === 0) return "";
+    return '<h3 style="font-family:Georgia,serif;font-size:15px;margin:14px 0 2px;color:#3A2E22">' + titre + ' (' + liste.length + ')</h3>' +
+      '<table style="border-collapse:collapse">' + liste.map(ligne).join("") + '</table>';
+  };
+  const retours = films.filter(function(f) { return String(f.statutApres || "").trim() === "Inclus"; });
+  const sorties = films.filter(function(f) { return String(f.statutApres || "").trim() !== "Inclus"; });
   return '<div style="background:#faf6ee;padding:20px;font-family:Georgia,serif">' +
     '<h2 style="margin:0 0 4px;color:#1a1a1a">Changements de statut</h2>' +
     '<div style="font-family:Arial,sans-serif;font-size:12px;color:#9A9182;margin-bottom:6px">' + e(plateforme) + ' &middot; détectés par le dernier contrôle</div>' +
-    '<div style="height:3px;width:48px;background:#c9a24b;margin:0 0 12px"></div>' +
-    '<table style="border-collapse:collapse">' + lignes + '</table>' +
+    '<div style="height:3px;width:48px;background:#c9a24b;margin:0 0 4px"></div>' +
+    partie("Ne sont plus inclus", sorties) +
+    partie("De nouveau inclus", retours) +
     '<p style="font-family:Arial,sans-serif;font-size:11.5px;color:#9A9182;margin-top:14px">Le statut de la fiche change quand tu valides le mail « prêts à appliquer ».</p>' +
     '</div>';
 }
