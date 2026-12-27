@@ -3,10 +3,15 @@
  * CinéMaison V4
  * Script : 06_CONNECTEURS_PLATEFORMES.gs
  * Rôle   : Connecteurs plateformes — CANAL+ uniquement
- * Version: 4.10.0
+ * Version: 4.10.1
  * Dépendances : 00_CONFIG.gs, 01_UTILS.gs,
  *               Worker Cloudflare CANAL+ V3.10 (heure de fin)
  * ============================================================
+ *
+ * V4.10.1 (27/12/2026) -- Correctif : quand Canal+ passe un film à « Disponible plus de 6 mois »,
+ * l'ancienne date de fin (DateDisponibiliteAuto) et son heure restaient dans la fiche, donc l'app
+ * affichait un départ périmé (cas Le Parrain, épilogue : 31/12/2026 alors que Canal+ n'en donne plus).
+ * Ces deux cellules sont maintenant vidées. Ce passage ne déclenche toujours aucun mail de date.
  *
  * V4.10.0 (21/12/2026) -- Nouveauté : HEURE de fin de disponibilité Canal+. Le Worker
  * v3.10 renvoie heureDisponibilite (heure de Paris) ; controleCanalLigneV4_ l'écrit
@@ -1435,6 +1440,10 @@ function controleCanalLigneV4_(sheet, rowNumber, row, h) {
     );
 
 
+    // V4.10.1 : plus de date de fin chez Canal+ -> on efface l'ancienne date et son heure.
+    setProtected_(sheet, rowNumber, h, "DateDisponibiliteAuto", "", { force: true });
+    setProtected_(sheet, rowNumber, h, "HeureDisponibiliteAuto", "", { force: true });
+
     const changementStatut = ancienStatutAuto !== "PLUS_DE_6_MOIS";
 
 
@@ -1462,8 +1471,8 @@ function controleCanalLigneV4_(sheet, rowNumber, row, h) {
 
     return {
       statut: "PLUS_DE_6_MOIS",
-      // Le statut est bien actualisé, mais DateDisponibiliteAuto (AO)
-      // reste intacte : ce cas ne doit donc pas alimenter le mail.
+      // Le statut est actualisé et (V4.10.1) l'ancienne date est effacée ; ce cas
+      // ne doit pas alimenter le mail des dates modifiées.
       changement: false,
       changementStatut: changementStatut
     };
