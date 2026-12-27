@@ -4,15 +4,19 @@
  * Script  : 40_ECARTS_DUREE_TMDB.js
  * Rôle    : Contrôle « écarts de durée » -- compare la durée écrite dans Films avec la
  *           durée de TMDb et envoie un MAIL des films dont l'écart dépasse 5 minutes.
- * Version : 1.0 (27/12/2026)
+ * Version : 1.1 (27/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 15_DIGEST_EMAIL.js, 16_DIAGNOSTIC_DOUBLONS.js
  * ============================================================
+ *
+ * V1.1 (27/12/2026) : second contrôle à 10 minutes (rapportEcartsDureeTmdb10MinV1), demandé par Ben ;
+ * le contrôle à 5 minutes (rapportEcartsDureeTmdbV1) est conservé tel quel. Le seuil devient un paramètre.
  *
  * Demandé par Ben (27/12/2026) : FILM0874 « A Sun » est resté à « 3min » alors que ses
  * identifiants avaient été corrigés (l'enrichissement ne remplace jamais une durée déjà
  * présente). Seuil choisi : plus de 5 minutes. Résultat : un mail, RIEN n'est modifié.
  *
- * À lancer à la main dans Apps Script : rapportEcartsDureeTmdbV1()
+ * À lancer à la main dans Apps Script : rapportEcartsDureeTmdbV1() (seuil 5 min)
+ * ou rapportEcartsDureeTmdb10MinV1() (seuil 10 min).
  *
  * Règles :
  *  - seulement les films (Type = Film, TMDbID non marqué série) avec un TMDbID et une durée écrite ;
@@ -30,7 +34,8 @@ const ECARTS_DUREE_LOT_V1 = 20;
 const ECARTS_DUREE_BUDGET_MS_V1 = 5 * 60 * 1000;
 
 /** Calcule la liste des écarts (sans mail). Testable seul. */
-function calculerEcartsDureeTmdbV1_() {
+function calculerEcartsDureeTmdbV1_(seuilMin) {
+  seuilMin = seuilMin || ECARTS_DUREE_SEUIL_MIN_V1;
   const debut = Date.now();
   const sheet = getSheet_(SHEETS.FILMS);
   if (!sheet) throw new Error("Onglet Films introuvable");
@@ -104,7 +109,7 @@ function calculerEcartsDureeTmdbV1_() {
       const tmdbMin = Number(json.runtime) || 0;
       if (!tmdbMin) { stats.tmdbSansDuree++; return; }
       const ecart = Math.abs(f.ecrite - tmdbMin);
-      if (ecart > ECARTS_DUREE_SEUIL_MIN_V1) {
+      if (ecart > seuilMin) {
         ecarts.push({
           id: f.id, titre: f.titre, annee: f.annee, affiche: f.affiche,
           ecrite: f.ecrite, tmdb: tmdbMin, ecart: ecart
@@ -123,7 +128,8 @@ function formaterMinutesEcartsDureeV1_(m) {
   return hh ? hh + "h" + (mm < 10 ? "0" : "") + mm : mm + " min";
 }
 
-function construireHtmlEcartsDureeTmdbV1_(resultat) {
+function construireHtmlEcartsDureeTmdbV1_(resultat, seuilMin) {
+  seuilMin = seuilMin || ECARTS_DUREE_SEUIL_MIN_V1;
   const e = escaperHtmlDigestV1_;
   const s = resultat.stats;
   const lignes = resultat.ecarts.map(function(f) {
@@ -147,7 +153,7 @@ function construireHtmlEcartsDureeTmdbV1_(resultat) {
   return '<div style="max-width:620px;margin:0 auto;padding:16px;background:#FBF7EF">' +
     '<div style="font-family:Arial,sans-serif;font-size:12px;letter-spacing:1px;color:#8A7B6A">CINÉMAISON</div>' +
     '<h2 style="font-family:Georgia,serif;color:#3A2E22;margin:6px 0 4px">Écarts de durée avec TMDb : ' + resultat.ecarts.length + ' film(s)</h2>' +
-    '<p style="font-family:Arial,sans-serif;font-size:13px;color:#6B5D4D;margin:0 0 12px">Seuil : plus de ' + ECARTS_DUREE_SEUIL_MIN_V1 + ' minutes. Rien n\'a été modifié.</p>' +
+    '<p style="font-family:Arial,sans-serif;font-size:13px;color:#6B5D4D;margin:0 0 12px">Seuil : plus de ' + seuilMin + ' minutes. Rien n\'a été modifié.</p>' +
     (lignes ? '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">' + lignes + '</table>'
             : '<p style="font-family:Arial,sans-serif;font-size:14px;color:#2E9E62">Aucun écart : toutes les durées concordent.</p>') +
     '<p style="font-family:Arial,sans-serif;font-size:12px;color:#8A7B6A;margin-top:14px">' + resume + '</p>' +
@@ -155,9 +161,9 @@ function construireHtmlEcartsDureeTmdbV1_(resultat) {
     '</div>';
 }
 
-/** À lancer à la main : compare toutes les durées et envoie le mail. */
-function rapportEcartsDureeTmdbV1() {
-  const resultat = calculerEcartsDureeTmdbV1_();
+/** Compare les durées avec un seuil donné et envoie le mail. */
+function rapportEcartsDureeTmdbSeuilV1_(seuilMin) {
+  const resultat = calculerEcartsDureeTmdbV1_(seuilMin);
   const destinataires = destinatairesPourService_("AjoutAutoPrime");
   if (!destinataires) {
     journal_("ECARTS_DUREE", "RAPPORT", "IGNORE", "Aucun destinataire configuré");
@@ -165,9 +171,19 @@ function rapportEcartsDureeTmdbV1() {
   }
   MailApp.sendEmail({
     to: destinataires,
-    subject: "CinéMaison - V2 - Écarts de durée avec TMDb : " + resultat.ecarts.length + " film(s)",
-    htmlBody: construireHtmlEcartsDureeTmdbV1_(resultat)
+    subject: "CinéMaison - V2 - Écarts de durée avec TMDb (seuil " + seuilMin + " min) : " + resultat.ecarts.length + " film(s)",
+    htmlBody: construireHtmlEcartsDureeTmdbV1_(resultat, seuilMin)
   });
-  journal_("ECARTS_DUREE", "RAPPORT", "OK", "Ecarts=" + resultat.ecarts.length + " | Verifies=" + resultat.verifies);
+  journal_("ECARTS_DUREE", "RAPPORT", "OK", "Seuil=" + seuilMin + " | Ecarts=" + resultat.ecarts.length + " | Verifies=" + resultat.verifies);
   return resultat;
+}
+
+/** À lancer à la main : seuil 5 minutes (contrôle V1 d'origine). */
+function rapportEcartsDureeTmdbV1() {
+  return rapportEcartsDureeTmdbSeuilV1_(5);
+}
+
+/** À lancer à la main : seuil 10 minutes (seulement les écarts importants). */
+function rapportEcartsDureeTmdb10MinV1() {
+  return rapportEcartsDureeTmdbSeuilV1_(10);
 }
