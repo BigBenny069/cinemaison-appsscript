@@ -4,9 +4,14 @@
  * Script  : 40_ECARTS_DUREE_TMDB.js
  * Rôle    : Contrôle « écarts de durée » -- compare la durée écrite dans Films avec la
  *           durée de TMDb et envoie un MAIL des films dont l'écart dépasse 5 minutes.
- * Version : 1.1 (27/12/2026)
+ * Version : 1.2 (28/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 15_DIGEST_EMAIL.js, 16_DIAGNOSTIC_DOUBLONS.js
  * ============================================================
+ *
+ * V1.2 (28/12/2026) : correctif -- la durée TMDb est maintenant lue en français (language=fr-FR), comme
+ * le fait l'enrichissement des fiches et comme l'affiche le site TMDb en français. Sans cela, TMDb
+ * renvoie la durée « anglaise », parfois très différente (God Is a Bullet : 2h35 au lieu de 1h55),
+ * et le rapport signalait de faux écarts.
  *
  * V1.1 (27/12/2026) : second contrôle à 10 minutes (rapportEcartsDureeTmdb10MinV1), demandé par Ben ;
  * le contrôle à 5 minutes (rapportEcartsDureeTmdbV1) est conservé tel quel. Le seuil devient un paramètre.
@@ -90,7 +95,7 @@ function calculerEcartsDureeTmdbV1_(seuilMin) {
     const lot = aVerifier.slice(d, d + ECARTS_DUREE_LOT_V1);
     const requetes = lot.map(function(f) {
       return {
-        url: "https://api.themoviedb.org/3/movie/" + encodeURIComponent(f.tmdbId) + "?api_key=" + encodeURIComponent(apiKey),
+        url: "https://api.themoviedb.org/3/movie/" + encodeURIComponent(f.tmdbId) + "?api_key=" + encodeURIComponent(apiKey) + "&language=fr-FR",
         muteHttpExceptions: true
       };
     });
