@@ -4,9 +4,15 @@
  * Script  : 41_NOTES_LETTERBOXD_LISTE.js
  * Rôle    : Outil à part -- donne l'année et la note Letterboxd d'une LISTE de titres
  *           (page Shadowz « VF », 223 films) SANS créer aucune fiche dans l'onglet Films.
- * Version : 1.1 (29/12/2026)
+ * Version : 1.2 (29/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 02_TMDB.js (clé TMDb), 03_LETTERBOXD.js (lecture Letterboxd)
  * ============================================================
+ *
+ * V1.2 (29/12/2026) : le journal de v1.1 a montré HTTP 403 sur les liens de redirection /imdb/ et /tmdb/ de
+ * Letterboxd (ils sont bloqués depuis Apps Script ET GitHub, voir scripts/resoudre-letterboxd.js). On n'utilise
+ * donc plus aucune redirection : on devine directement l'adresse /film/titre/ (ou /film/titre-année/) à partir
+ * des titres TMDb (anglais, original, français), comme la recherche automatique de 03_LETTERBOXD.js, et on
+ * vérifie l'année de la page (à un an près) avant de retenir la note.
  *
  * V1.1 (29/12/2026) : premier passage = TMDb trouvé pour 209 films mais AUCUNE note Letterboxd (la page
  * Letterboxd répondait sans doute « refusé » aux appels en rafale, et l'outil l'avait noté comme « pas de
@@ -405,55 +411,72 @@ function noteLetterboxdPourTitreV1_(titre, dureeMin, apiKey) {
   };
   const remarques = [];
 
-  // 2. Letterboxd : redirection officielle par IMDb, sinon par TMDb, puis lecture de la page.
-  const essais = [];
-  if (d.imdb_id) essais.push("/imdb/" + d.imdb_id + "/");
-  essais.push("/tmdb/" + d.id + "/");
-  let url = "";
+  // 2. Letterboxd : pas de redirection (bloquée) -- adresses /film/titre/ devinées, année vérifiée.
+  let titreEn = "";
+  try {
+    const en = UrlFetchApp.fetch(
+      "https://api.themoviedb.org/3/movie/" + d.id + "?api_key=" + encodeURIComponent(apiKey) + "&language=en-US",
+      { muteHttpExceptions: true });
+    if (en.getResponseCode() === 200) titreEn = JSON.parse(en.getContentText()).title || "";
+  } catch (e) { /* le titre anglais est un plus, pas une obligation */ }
+  const anneeNum = Number(anneeTmdb) || 0;
+  const titresEssai = [];
+  [titreEn, d.original_title, d.title, titrePropre].forEach(function (t) {
+    t = cleanTitle_(t);
+    if (t && titresEssai.indexOf(t) === -1) titresEssai.push(t);
+  });
+  const vusSlugs = {};
+  const adresses = [];
+  titresEssai.forEach(function (t) {
+    const slug = slugLetterboxd_(t);
+    if (!slug) return;
+    const variantes = [slug];
+    if (anneeNum) variantes.push(slug + "-" + anneeNum, slug + "-" + (anneeNum - 1), slug + "-" + (anneeNum + 1));
+    variantes.forEach(function (v) {
+      if (vusSlugs[v]) return;
+      vusSlugs[v] = true;
+      adresses.push({ titre: t, url: LETTERBOXD_BASE_V4 + "/film/" + v + "/" });
+    });
+  });
+  let infos = null;
+  let titreRetenu = "";
   let refus = "";
-  for (let k = 0; k < essais.length && !url; k++) {
-    const rep = fetchLetterboxdResponse_(LETTERBOXD_BASE_V4 + essais[k], false);
-    if (!rep) { refus = "Letterboxd HTTP aucune réponse"; continue; }
-    const code = rep.getResponseCode();
-    if ([301, 302, 303, 307, 308].indexOf(code) !== -1) {
-      const loc = getHeaderLetterboxd_(rep.getHeaders(), "Location");
-      if (loc && /letterboxd\.com\/film\//i.test(loc)) url = nettoyerUrlLetterboxd_(loc);
-    } else if (code === 200) {
-      url = extraireUrlCanoniqueLetterboxd_(rep.getContentText()) || "";
-    } else if (code === 403 || code === 429 || code >= 500) {
-      refus = "Letterboxd HTTP " + code;
+  for (let k = 0; k < adresses.length && k < 14; k++) {
+    let page;
+    try { page = lirePageLetterboxd_(adresses[k].url); } catch (e) { page = null; }
+    Utilities.sleep(350);
+    if (!page) continue;
+    if (!page.pageValide) {
+      const hs = page.httpStatus;
+      if (hs === 403 || hs === 429 || hs >= 500) refus = "Letterboxd HTTP " + hs;
+      continue;
     }
-    Utilities.sleep(400);
+    // année de la page à un an près (sinon : un film du même nom, comme Halloween 1978 / 2018)
+    if (anneeNum && page.anneePage && Math.abs(Number(page.anneePage) - anneeNum) > 1) continue;
+    infos = page;
+    titreRetenu = adresses[k].titre;
+    break;
   }
-  if (!url) {
+  if (!infos) {
     if (refus) {
       sortie.confiance = "ERREUR";
       sortie.remarque = refus + " (sera retenté)";
     } else {
-      sortie.remarque = "Film TMDb trouvé mais pas de fiche Letterboxd";
+      sortie.remarque = "Film TMDb trouvé mais pas de fiche Letterboxd trouvée (" + adresses.length + " adresses essayées)";
     }
     return sortie;
   }
-  const infos = lirePageLetterboxd_(url);
-  if (!infos || !infos.pageValide) {
-    sortie.url = url;
-    const hs = infos && infos.httpStatus;
-    if (hs === 403 || hs === 429 || hs >= 500) {
-      sortie.confiance = "ERREUR";
-      sortie.remarque = "Letterboxd HTTP " + hs + " (sera retenté)";
-    } else {
-      sortie.remarque = "Page Letterboxd illisible" + (hs ? " (HTTP " + hs + ")" : "");
-    }
-    return sortie;
-  }
-  sortie.url = infos.urlCanonique || url;
+  sortie.url = infos.urlCanonique || "";
   sortie.note = infos.note || "PAS DE NOTE";
   sortie.votes = infos.votes || "";
   if (infos.anneePage) sortie.annee = infos.anneePage;
+  if (!pageCorrespondAuFilmLetterboxd_(infos, titreRetenu, anneeNum) && !pageCorrespondAuFilmLetterboxd_(infos, d.title, anneeNum)) {
+    remarques.push("titre de la page Letterboxd : " + (infos.titrePage || "?"));
+  }
 
   // 3. Niveau de confiance.
   const dureeOk = meilleur.ecart !== null && meilleur.ecart <= 8;
-  if (meilleur.titreOk && (dureeOk || !dureeMin)) {
+  if (meilleur.titreOk && (dureeOk || !dureeMin) && !remarques.length) {
     sortie.confiance = "SÛR";
   } else {
     if (!meilleur.titreOk) remarques.push("titre TMDb différent");
