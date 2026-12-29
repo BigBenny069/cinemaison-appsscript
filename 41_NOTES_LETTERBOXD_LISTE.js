@@ -4,9 +4,17 @@
  * Script  : 41_NOTES_LETTERBOXD_LISTE.js
  * Rôle    : Outil à part -- donne l'année et la note Letterboxd d'une LISTE de titres
  *           (page Shadowz « VF », 223 films) SANS créer aucune fiche dans l'onglet Films.
- * Version : 1.2 (29/12/2026)
+ * Version : 1.3 (29/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 02_TMDB.js (clé TMDb), 03_LETTERBOXD.js (lecture Letterboxd)
  * ============================================================
+ *
+ * V1.3 (29/12/2026) : demandé par Ben -- colonne « Présent » (OUI/NON : le film est-il déjà dans l'onglet
+ * Films ?), « Fiche existante » (FILMxxxx + plateforme), « Fiabilité », une case « Envoyer ? » et « Envoyé le ».
+ * Nouvelles fonctions : actualiserPresenceNotesLetterboxdListeV1() (calcule ces colonnes ; aussi appelée à la fin
+ * de calculerNotesLetterboxdListeV1) et envoyerCochesVersCineMaisonV1() (crée dans Films la fiche des lignes
+ * cochées, plateforme « Shadowz », TMDbID + lien + note Letterboxd ; l'enrichissement habituel complète le reste
+ * dans les 10 minutes). Un film déjà présent n'est jamais recréé ; les lignes « Douteux » / « Introuvable » n'ont
+ * pas de case.
  *
  * V1.2 (29/12/2026) : le journal de v1.1 a montré HTTP 403 sur les liens de redirection /imdb/ et /tmdb/ de
  * Letterboxd (ils sont bloqués depuis Apps Script ET GitHub, voir scripts/resoudre-letterboxd.js). On n'utilise
@@ -41,7 +49,14 @@
 const NOTES_LB_LISTE_ONGLET_V1 = "NOTES_LETTERBOXD";
 const NOTES_LB_LISTE_ENTETES_V1 = [
   "Titre (Shadowz)", "Durée Shadowz (min)", "Titre trouvé", "Année", "Note Letterboxd",
-  "Votes", "Lien Letterboxd", "Confiance", "TMDbID", "Remarque", "Fait le"
+  "Votes", "Lien Letterboxd", "Confiance", "TMDbID", "Remarque", "Fait le",
+  "Présent dans CinéMaison", "Fiche existante", "Fiabilité", "Envoyer ?", "Envoyé le"
+];
+const NOTES_LB_LISTE_COL_V1 = { PRESENT: 12, EXISTANTE: 13, FIABILITE: 14, ENVOYER: 15, ENVOYE_LE: 16 };
+// Films dont le premier passage a trouvé un autre film du même nom (contrôle du 29/12/2026) : pas de case.
+const NOTES_LB_LISTE_DOUTEUX_V1 = [
+  "Ghost in the Cell", "La Séparation", "Farce", "The Glass Hedgehog", "Mayday", "Junior", "Metamorphosis",
+  "Wicked City", "Masters of Horror : Les Amants d'Outre-Tombe"
 ];
 const NOTES_LB_LISTE_BUDGET_MS_V1 = 5 * 60 * 1000;
 
@@ -350,6 +365,167 @@ function calculerNotesLetterboxdListeV1() {
     (restantes ? " Relancer calculerNotesLetterboxdListeV1() pour continuer." : " Terminé.");
   Logger.log(msg);
   try { getSpreadsheet_().toast(msg, "Notes Letterboxd", 8); } catch (e) { /* sans importance */ }
+  actualiserPresenceNotesLetterboxdListeV1();
+}
+
+/** Lit l'onglet Films : index par TMDbID et par titre normalisé. */
+function indexFilmsPourNotesLetterboxdV1_() {
+  const films = getSheet_(SHEETS.FILMS);
+  const vals = films.getDataRange().getValues();
+  const h = getHeadersMapV4_(vals[0]);
+  const parTmdb = {};
+  const parTitre = {};
+  for (let i = 1; i < vals.length; i++) {
+    const id = safeTrim_(get_(vals[i], h, "ID"));
+    if (!id) continue;
+    const info = { id: id, plateforme: safeTrim_(get_(vals[i], h, "Plateforme")) };
+    const tmdb = safeTrim_(get_(vals[i], h, "TMDbID")).replace(/\.0+$/, "");
+    if (tmdb && !parTmdb[tmdb]) parTmdb[tmdb] = info;
+    const t = normalizeText_(get_(vals[i], h, "Titre"));
+    const an = Number(get_(vals[i], h, "Annee")) || 0;
+    if (t) (parTitre[t] = parTitre[t] || []).push({ info: info, annee: an });
+  }
+  return { parTmdb: parTmdb, parTitre: parTitre };
+}
+
+function filmDejaPresentNotesLetterboxdV1_(idx, tmdbId, titres, annee) {
+  const tm = safeTrim_(tmdbId).replace(/\.0+$/, "");
+  if (tm && idx.parTmdb[tm]) return idx.parTmdb[tm];
+  for (let k = 0; k < titres.length; k++) {
+    const liste = idx.parTitre[normalizeText_(titres[k])] || [];
+    for (let j = 0; j < liste.length; j++) {
+      if (!annee || !liste[j].annee || Math.abs(liste[j].annee - Number(annee)) <= 1) return liste[j].info;
+    }
+  }
+  return null;
+}
+
+function fiabiliteNotesLetterboxdV1_(ligne) {
+  const conf = String(ligne[7] || "");
+  const titre = String(ligne[0] || "");
+  const rem = String(ligne[9] || "");
+  if (conf === "INTROUVABLE" || conf === "ERREUR" || !safeTrim_(ligne[8])) return "Introuvable";
+  if (NOTES_LB_LISTE_DOUTEUX_V1.indexOf(titre) !== -1 || /durée TMDb|titre de la page/.test(rem)) return "Douteux";
+  return conf === "SÛR" ? "Fiable" : "Probable";
+}
+
+/**
+ * Calcule « Présent dans CinéMaison » (OUI/NON), « Fiche existante », « Fiabilité » et pose une case
+ * « Envoyer ? » sur les lignes absentes de Films dont la fiabilité est Fiable ou Probable.
+ * Peut être relancée à volonté (ne touche ni aux cases déjà cochées ni à « Envoyé le »).
+ */
+function actualiserPresenceNotesLetterboxdListeV1() {
+  const sheet = getSheet_(NOTES_LB_LISTE_ONGLET_V1);
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const C = NOTES_LB_LISTE_COL_V1;
+  const nb = sheet.getLastRow() - 1;
+  sheet.getRange(1, 1, 1, NOTES_LB_LISTE_ENTETES_V1.length).setValues([NOTES_LB_LISTE_ENTETES_V1]).setFontWeight("bold");
+  const lignes = sheet.getRange(2, 1, nb, NOTES_LB_LISTE_ENTETES_V1.length).getValues();
+  const idx = indexFilmsPourNotesLetterboxdV1_();
+  let aEnvoyer = 0;
+  for (let i = 0; i < lignes.length; i++) {
+    const l = lignes[i];
+    if (!safeTrim_(l[10])) continue; // pas encore calculée
+    const fiab = fiabiliteNotesLetterboxdV1_(l);
+    const existe = filmDejaPresentNotesLetterboxdV1_(idx, l[8], [l[0], l[2]], l[3]);
+    const deja = existe || safeTrim_(l[C.ENVOYE_LE - 1]);
+    const r = i + 2;
+    sheet.getRange(r, C.PRESENT).setValue(deja ? "OUI" : "NON");
+    sheet.getRange(r, C.EXISTANTE).setValue(existe ? existe.id + " (" + existe.plateforme + ")" : "");
+    sheet.getRange(r, C.FIABILITE).setValue(fiab);
+    const cellule = sheet.getRange(r, C.ENVOYER);
+    if (!deja && (fiab === "Fiable" || fiab === "Probable")) {
+      if (!cellule.getDataValidation()) cellule.insertCheckboxes();
+      aEnvoyer++;
+    } else {
+      cellule.clearDataValidations();
+      cellule.setValue("");
+    }
+  }
+  Logger.log("Présence mise à jour : " + aEnvoyer + " film(s) absent(s) de CinéMaison peuvent être cochés (colonne « Envoyer ? »).");
+}
+
+/**
+ * Crée dans l'onglet Films la fiche de chaque ligne cochée (« Envoyer ? »), absente de Films.
+ * Même ligne que l'ajout depuis l'app : titre de la plateforme, année, plateforme Shadowz, type Film,
+ * TMDbID, lien et note Letterboxd. L'enrichissement habituel (toutes les 10 min) complète le reste.
+ */
+function envoyerCochesVersCineMaisonV1() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    Logger.log("Une autre opération écrit dans le Sheet : réessayer dans une minute.");
+    return;
+  }
+  try {
+    const sheet = getSheet_(NOTES_LB_LISTE_ONGLET_V1);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const C = NOTES_LB_LISTE_COL_V1;
+    const nb = sheet.getLastRow() - 1;
+    const lignes = sheet.getRange(2, 1, nb, NOTES_LB_LISTE_ENTETES_V1.length).getValues();
+    const films = getSheet_(SHEETS.FILMS);
+    const idx = indexFilmsPourNotesLetterboxdV1_();
+    const entetes = films.getRange(1, 1, 1, films.getLastColumn()).getValues()[0];
+    const h = getHeadersMapV4_(entetes);
+    if (h.ID === undefined || h.Titre === undefined) throw new Error("Colonnes ID/Titre introuvables dans Films");
+    // Prochain identifiant FILMxxxx : plus grand numéro existant + 1 (les anciens ID hexadécimaux sont ignorés).
+    const idsExistants = films.getRange(2, h.ID + 1, Math.max(films.getLastRow() - 1, 1), 1).getValues();
+    let maxId = 0;
+    let derniereLigneId = 1;
+    idsExistants.forEach(function (r, k) {
+      const id = safeTrim_(r[0]);
+      if (id) derniereLigneId = k + 2;
+      const m = id.match(/^FILM(\d+)$/);
+      if (m) maxId = Math.max(maxId, parseInt(m[1], 10));
+    });
+    let creees = 0;
+    let ignorees = 0;
+    for (let i = 0; i < lignes.length; i++) {
+      const l = lignes[i];
+      if (l[C.ENVOYER - 1] !== true || safeTrim_(l[C.ENVOYE_LE - 1])) continue;
+      const r = i + 2;
+      const fiab = fiabiliteNotesLetterboxdV1_(l);
+      const existe = filmDejaPresentNotesLetterboxdV1_(idx, l[8], [l[0], l[2]], l[3]);
+      if (existe || (fiab !== "Fiable" && fiab !== "Probable")) {
+        sheet.getRange(r, C.ENVOYER).setValue(false);
+        ignorees++;
+        Logger.log("Ignoré : " + l[0] + (existe ? " (déjà présent : " + existe.id + ")" : " (fiabilité : " + fiab + ")"));
+        continue;
+      }
+      maxId++;
+      const nouvelId = "FILM" + String(maxId).padStart(4, "0");
+      const ligne = new Array(entetes.length).fill("");
+      const poser = function (nom, valeur) { if (h[nom] !== undefined && valeur !== "" && valeur != null) ligne[h[nom]] = valeur; };
+      poser("ID", nouvelId);
+      poser("Titre", cleanTitle_(l[0]));
+      poser("Annee", Number(l[3]) || "");
+      poser("Plateforme", "Shadowz");
+      poser("Type", "Film");
+      poser("TMDbID", String(l[8]).replace(/\.0+$/, ""));
+      const note = safeTrim_(l[4]);
+      if (/^letterboxd\.com|^https:\/\/letterboxd\.com\/film\//i.test(String(l[6] || ""))) poser("URLLetterboxd", String(l[6]));
+      if (/^\d(\.\d+)?$/.test(note)) {
+        poser("NoteLetterboxd", Number(note));
+        if (safeTrim_(l[5])) poser("VotesLetterboxd", Number(String(l[5]).replace(/\D/g, "")) || "");
+      }
+      derniereLigneId++;
+      films.getRange(derniereLigneId, 1, 1, entetes.length).setValues([ligne]);
+      sheet.getRange(r, C.PRESENT).setValue("OUI");
+      sheet.getRange(r, C.EXISTANTE).setValue(nouvelId + " (Shadowz)");
+      sheet.getRange(r, C.ENVOYER).clearDataValidations().setValue("");
+      sheet.getRange(r, C.ENVOYE_LE).setValue(Utilities.formatDate(new Date(), "Europe/Paris", "dd/MM/yyyy HH:mm"));
+      creees++;
+      const tmCree = String(l[8]).replace(/\.0+$/, "");
+      if (tmCree) idx.parTmdb[tmCree] = { id: nouvelId, plateforme: "Shadowz" };
+      Logger.log("Fiche créée : " + nouvelId + " — " + l[0]);
+    }
+    const msg = creees + " fiche(s) créée(s) dans Films" + (ignorees ? ", " + ignorees + " ignorée(s)" : "") +
+      ". L'enrichissement (affiche, synopsis, casting...) se fait dans les 10 minutes.";
+    Logger.log(msg);
+    try { getSpreadsheet_().toast(msg, "Envoi vers CinéMaison", 8); } catch (e) { /* sans importance */ }
+    actualiserPresenceNotesLetterboxdListeV1();
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function noteLetterboxdPourTitreV1_(titre, dureeMin, apiKey) {
