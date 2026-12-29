@@ -4,9 +4,16 @@
  * Script  : 41_NOTES_LETTERBOXD_LISTE.js
  * Rôle    : Outil à part -- donne l'année et la note Letterboxd d'une LISTE de titres
  *           (page Shadowz « VF », 223 films) SANS créer aucune fiche dans l'onglet Films.
- * Version : 1.0 (29/12/2026)
+ * Version : 1.1 (29/12/2026)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 02_TMDB.js (clé TMDb), 03_LETTERBOXD.js (lecture Letterboxd)
  * ============================================================
+ *
+ * V1.1 (29/12/2026) : premier passage = TMDb trouvé pour 209 films mais AUCUNE note Letterboxd (la page
+ * Letterboxd répondait sans doute « refusé » aux appels en rafale, et l'outil l'avait noté comme « pas de
+ * fiche »). Corrections : pause d'1 seconde entre deux films, le code de réponse de Letterboxd est lu et écrit
+ * dans « Remarque » ; un refus (403/429/5xx) n'est plus marqué « fait » (ligne retentée au passage suivant) ;
+ * arrêt après 3 refus d'affilée (Letterboxd bloque : réessayer plus tard) ;
+ * nouvelle fonction relancerLignesSansLetterboxdListeV1() pour rejouer les lignes sans note.
  *
  * Demandé par Ben (29/12/2026) : « je voudrais avoir les notes de chacun et pouvoir ensuite
  * ajouter dans CinéMaison que ceux que je souhaite ». Aucune écriture dans Films, aucun mail.
@@ -272,8 +279,26 @@ function preparerNotesLetterboxdListeV1() {
   Logger.log(NOTES_LB_LISTE_TITRES_V1.length + " titres écrits dans l'onglet " + NOTES_LB_LISTE_ONGLET_V1 + ".");
 }
 
+function relancerLignesSansLetterboxdListeV1() {
+  const sheet = getSheet_(NOTES_LB_LISTE_ONGLET_V1);
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const nb = sheet.getLastRow() - 1;
+  const vals = sheet.getRange(2, 1, nb, NOTES_LB_LISTE_ENTETES_V1.length).getValues();
+  let n = 0;
+  for (let i = 0; i < vals.length; i++) {
+    const sansNote = !safeTrim_(vals[i][4]);
+    const retentable = /Letterboxd/i.test(String(vals[i][9] || "")) || !safeTrim_(vals[i][9]);
+    if (sansNote && retentable && safeTrim_(vals[i][2])) {
+      sheet.getRange(i + 2, 11).setValue("");
+      n++;
+    }
+  }
+  Logger.log(n + " ligne(s) remises à faire. Lancer calculerNotesLetterboxdListeV1().");
+}
+
 function calculerNotesLetterboxdListeV1() {
   const debut = Date.now();
+  let refusDAffilee = 0;
   const sheet = getSheet_(NOTES_LB_LISTE_ONGLET_V1);
   if (!sheet || sheet.getLastRow() < 2) {
     Logger.log("Onglet " + NOTES_LB_LISTE_ONGLET_V1 + " absent ou vide : lancer d'abord preparerNotesLetterboxdListeV1().");
@@ -300,6 +325,7 @@ function calculerNotesLetterboxdListeV1() {
     } catch (e) {
       res = { titre: "", annee: "", note: "", votes: "", url: "", confiance: "ERREUR", tmdbId: "", remarque: String(e).slice(0, 200) };
     }
+    refusDAffilee = res.confiance === "ERREUR" && /Letterboxd HTTP/.test(res.remarque) ? refusDAffilee + 1 : 0;
     const maintenant = Utilities.formatDate(new Date(), "Europe/Paris", "dd/MM/yyyy HH:mm");
     // Une erreur technique (réseau) n'est pas marquée « faite » : elle sera retentée au prochain passage.
     const fait = res.confiance === "ERREUR" ? "" : maintenant;
@@ -307,7 +333,13 @@ function calculerNotesLetterboxdListeV1() {
       res.titre, res.annee, res.note, res.votes, res.url, res.confiance, res.tmdbId, res.remarque, fait
     ]]);
     if (fait) faites++; else restantes++;
+    if (refusDAffilee >= 3) {
+      Logger.log("Letterboxd refuse les appels (3 refus d'affilée) : arrêt. Réessayer dans une heure environ.");
+      break;
+    }
+    Utilities.sleep(1000);
   }
+  restantes = lignes.filter(function (l, k) { return !safeTrim_(sheet.getRange(k + 2, 11).getValue()); }).length;
   const msg = faites + " ligne(s) traitée(s), " + restantes + " restante(s)." +
     (restantes ? " Relancer calculerNotesLetterboxdListeV1() pour continuer." : " Terminé.");
   Logger.log(msg);
@@ -374,17 +406,44 @@ function noteLetterboxdPourTitreV1_(titre, dureeMin, apiKey) {
   const remarques = [];
 
   // 2. Letterboxd : redirection officielle par IMDb, sinon par TMDb, puis lecture de la page.
+  const essais = [];
+  if (d.imdb_id) essais.push("/imdb/" + d.imdb_id + "/");
+  essais.push("/tmdb/" + d.id + "/");
   let url = "";
-  if (d.imdb_id) url = rechercherLetterboxdViaImdb_(d.imdb_id);
-  if (!url) url = rechercherLetterboxdViaTmdb_(String(d.id), "Film");
+  let refus = "";
+  for (let k = 0; k < essais.length && !url; k++) {
+    const rep = fetchLetterboxdResponse_(LETTERBOXD_BASE_V4 + essais[k], false);
+    if (!rep) { refus = "Letterboxd HTTP aucune réponse"; continue; }
+    const code = rep.getResponseCode();
+    if ([301, 302, 303, 307, 308].indexOf(code) !== -1) {
+      const loc = getHeaderLetterboxd_(rep.getHeaders(), "Location");
+      if (loc && /letterboxd\.com\/film\//i.test(loc)) url = nettoyerUrlLetterboxd_(loc);
+    } else if (code === 200) {
+      url = extraireUrlCanoniqueLetterboxd_(rep.getContentText()) || "";
+    } else if (code === 403 || code === 429 || code >= 500) {
+      refus = "Letterboxd HTTP " + code;
+    }
+    Utilities.sleep(400);
+  }
   if (!url) {
-    sortie.remarque = "Film TMDb trouvé mais pas de fiche Letterboxd";
+    if (refus) {
+      sortie.confiance = "ERREUR";
+      sortie.remarque = refus + " (sera retenté)";
+    } else {
+      sortie.remarque = "Film TMDb trouvé mais pas de fiche Letterboxd";
+    }
     return sortie;
   }
   const infos = lirePageLetterboxd_(url);
   if (!infos || !infos.pageValide) {
     sortie.url = url;
-    sortie.remarque = "Page Letterboxd illisible";
+    const hs = infos && infos.httpStatus;
+    if (hs === 403 || hs === 429 || hs >= 500) {
+      sortie.confiance = "ERREUR";
+      sortie.remarque = "Letterboxd HTTP " + hs + " (sera retenté)";
+    } else {
+      sortie.remarque = "Page Letterboxd illisible" + (hs ? " (HTTP " + hs + ")" : "");
+    }
     return sortie;
   }
   sortie.url = infos.urlCanonique || url;
