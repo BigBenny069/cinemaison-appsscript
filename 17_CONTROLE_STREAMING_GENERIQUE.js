@@ -5,7 +5,16 @@
  * Rôle    : Diagnostic et import sécurisé des résultats officiels
  *           Netflix / Disney+ (équivalent générique de
  *           11_CONTROLE_PRIME_OFFICIEL.gs, laissé intact pour Prime).
- * Version : 1.7
+ * Version : 1.8
+
+ * Correctif V1.8 (30/12/2026) : date Paramount+ périmée. Le 18/10 le collecteur avait lu le 31/12/2026
+ * (date par défaut) pour Samhain, Les Accusés, There Will Be Blood ; depuis, Paramount+ annonce un départ
+ * à plus de 60 jours (résultat AUCUNE_ALERTE « dans plus de 60 jours »), qui ne touchait pas à l'ancienne
+ * date : elles s'affichaient « J-1 » dans « Ça part bientôt ». Désormais, pour un résultat « départ à plus de
+ * 60 jours » et une fiche dont la date vient de la MÊME source officielle, la vieille date est effacée
+ * (date, heure, statuts, source, commentaire = fiche comme si elle n'avait jamais eu de date), comptée comme
+ * un « changement de date » : le mail « prêts à appliquer » part, la date effacée figure dans le détail, et
+ * rien n'est écrit avant « VALIDER ET APPLIQUER ». Ne concerne pas les autres cas AUCUNE_ALERTE.
  *
  * Correctif V1.7 (25/12/2026) : chaque changement de statut transmet aussi annee / statutAvant /
  * statutApres, pour le mail "Changements de statut" (39_MAIL_CHANGEMENTS_STATUT.js).
@@ -308,12 +317,34 @@ function traiterResultatsStreamingOfficielV1_(plateforme, ecrire) {
     if (statut === "AUCUNE_ALERTE") {
       sansAlerte++;
       details.sansAlerte.push(detailFiche_(film, idFilm));
+      // V1.8 : départ annoncé à plus de 60 jours alors que la fiche garde une ancienne date de la même source.
+      const messageSansAlerte = String(resultat[hResultats.Message] || "");
+      const ancienneDateLointaine = film.valeurs[hFilms.DateDisponibiliteAuto];
+      const ancienneSourceLointaine = String(film.valeurs[hFilms.SourceDisponibiliteAuto] || "").trim().toUpperCase();
+      const dateAnnonceeLointaine = messageSansAlerte.match(/départ annoncé le (\d{2}\/\d{2}\/\d{4}).*dans plus de 60 jours/i);
+      const vieilleDateAEffacer = !!dateAnnonceeLointaine && !!ancienneDateLointaine &&
+        ancienneSourceLointaine === String(config.sourceOfficielle || "").toUpperCase();
+      if (vieilleDateAEffacer) {
+        changements++;
+        details.datesValidees.push(Object.assign(detailFiche_(film, idFilm), {
+          dateRetrait: "date effacée (départ annoncé le " + dateAnnonceeLointaine[1] + ", à plus de 60 jours)",
+          changee: true,
+          dateRetraitAvant: formaterDateStreamingV1_(ancienneDateLointaine),
+        }));
+        Logger.log("VIEILLE DATE À EFFACER | " + idFilm + " | ancienne=" + formaterDateStreamingV1_(ancienneDateLointaine) + " | annoncée=" + dateAnnonceeLointaine[1]);
+      }
       Logger.log(
         "SANS ALERTE | " + idFilm + " | ligne " + film.ligne + " | date existante conservée" +
         (plateformeAjoutee ? " | " + config.libellePlateforme + " sera ajoutée aux plateformes" : "")
       );
       if (ecrire) {
         ecrireChampStreamingV1_(films, film.ligne, hFilms, "DernierControleDisponibilite", controleLe);
+        if (vieilleDateAEffacer) {
+          ["DateDisponibiliteAuto", "HeureDisponibiliteAuto", "StatutDisponibiliteAuto", "StatutDisponibilite",
+            "SourceDisponibiliteAuto", "CommentaireDisponibilite"].forEach(function (nomColonne) {
+            if (hFilms[nomColonne] !== undefined) ecrireChampStreamingV1_(films, film.ligne, hFilms, nomColonne, "");
+          });
+        }
         if (plateformeAjoutee) {
           ecrireChampStreamingV1_(films, film.ligne, hFilms, "PlateformesDetectees", plateformesApres);
         }
