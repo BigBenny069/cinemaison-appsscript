@@ -3,8 +3,15 @@
  * CinéMaison V4
  * Script  : 11_CONTROLE_PRIME_OFFICIEL.gs
  * Rôle    : Diagnostic et import sécurisé des résultats Prime Video officiels
- * Version : 1.15 (25/12/2026)
+ * Version : 1.16 (31/12/2026)
  * ============================================================
+ *
+ * Correctif V1.16 (31/12/2026) : HEURE d'ARRIVÉE. Pour une fiche « Bientôt disponible » dont Prime
+ * affiche un délai en heures, prime.js (v2.32) + lib/controle-prime-handler.js (v1.3) écrivent le
+ * vrai jour d'arrivée et l'heure ("00h09" ou "vers 23h") dans CONTROLE_PRIME (colonne U). Une date
+ * d'arrivée validée recopie l'heure dans HeureDisponibiliteAuto (vidée si Prime n'en donne pas),
+ * comme V1.13 pour les départs. L'application s'en sert pour ne montrer « Vient d'arriver »
+ * qu'à partir de cette heure. Validation des messages/dates inchangée.
  *
  * Correctif V1.15 (25/12/2026) : chaque changement de statut transmet aussi l'année, le statut
  * d'avant et le statut d'après (champs annee / statutAvant / statutApres), pour le mail
@@ -667,6 +674,9 @@ function traiterResultatsPrimeOfficielV110_(ecrire) {
           "StatutDisponibiliteAuto", "DATE_CONNUE");
         ecrireChampPrimeV110_(films, film.ligne, hFilms,
           "StatutDisponibilite", "DATE_CONNUE");
+        if (hFilms.HeureDisponibiliteAuto !== undefined) { // V1.16 : heure d'arrivée
+          ecrireChampPrimeV110_(films, film.ligne, hFilms, "HeureDisponibiliteAuto", heureDepart_(resultat, hResultats));
+        }
         if (plateformeAjoutee) {
           ecrireChampPrimeV110_(films, film.ligne, hFilms,
             "PlateformesDetectees", plateformesApres);
