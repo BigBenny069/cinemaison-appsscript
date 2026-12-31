@@ -10,7 +10,12 @@
  *           disponibilité, plateforme, raison probable, et un lien
  *           "Retirer de CinéMaison" (même page de confirmation que le
  *           rapport "Écarts plateformes", api/confirm.js?page=remove).
- * Version : 1.6 (22/12/2026)
+ * Version : 1.7 (31/12/2026)
+ *
+ * V1.7 (31/12/2026) : le mail signale aussi les "LIENS CANAL+ SUSPECTS" : fiche dont le lien
+ * (URLPlateforme) ne ressemble pas au titre, ou dont CanalContentId n'est pas celui du lien.
+ * Constaté le 31/12/2026 : liens décalés d'une fiche à l'autre (FILM1709-1743). Simple
+ * signalement, rien n'est écrit ni corrigé. Voir detecterLiensCanalSuspectsV1_.
  *
  * V1.6 (22/12/2026) : code de chaîne 50615 ajouté (FRANCE.TV) dans CANAL_CHAINES_CONNUES_V1,
  * comme dans l'application (FILM1717 La Valse des pantins, FILM1718 Brazil : Canal+ y affiche
@@ -149,6 +154,67 @@ function lireDateCanalEcartsV1_(valeur) {
     return { iso: m[3] + "-" + mm + "-" + jj, fr: jj + "/" + mm + "/" + m[3] };
   }
   return null;
+}
+
+/**
+ * V1.7 -- Détection des liens Canal+ qui ne correspondent pas à la fiche.
+ * Pure (aucune lecture de feuille) : testable hors Apps Script.
+ * Une fiche est suspecte si :
+ *  - le "nom" contenu dans son lien (…/cinema/<nom>/h/<id>) ne ressemble ni à
+ *    Titre ni à TitreOriginal (titre traduit : on tolère, voir ci-dessous) ;
+ *  - ou si CanalContentId est renseigné et différent de l'identifiant du lien.
+ * Retourne { id, titre, probleme, lienNom } ou null.
+ */
+function evaluerLienCanalV1_(id, titre, titreOriginal, url, contentId) {
+  url = String(url || "").trim();
+  contentId = String(contentId || "").trim();
+  const m = url.match(/canalplus\.com\/[^\/]+\/([^\/]+)\/h\/(\d+_\d+)/i);
+  if (!m) return null; // pas de lien Canal+ exploitable : rien à comparer
+  const slug = m[1], idLien = m[2];
+
+  const compact = function (t) {
+    return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+  };
+  const mots = function (t) {
+    const vides = { le:1, la:1, les:1, l:1, un:1, une:1, des:1, de:1, du:1, d:1, the:1, a:1, an:1, et:1, s:1 };
+    return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-z0-9]+/).filter(function (w) { return w && !vides[w]; })
+      .map(function (w) { return w.replace(/[sx]$/, ""); });
+  };
+  const cSlug = compact(slug);
+  const mSlug = mots(slug);
+  let ressemble = false;
+  [titre, titreOriginal].forEach(function (t) {
+    if (ressemble || !t) return;
+    const c = compact(t);
+    if (c && (cSlug.indexOf(c) !== -1 || c.indexOf(cSlug) !== -1)) { ressemble = true; return; }
+    const mt = mots(t);
+    if (mt.length === 0 || mSlug.length === 0) return;
+    const communs = mt.filter(function (w) { return mSlug.indexOf(w) !== -1; }).length;
+    if (communs / Math.min(mt.length, mSlug.length) >= 0.6) ressemble = true;
+  });
+
+  const problemes = [];
+  if (!ressemble) problemes.push("le lien correspond à « " + slug.replace(/-/g, " ") + " »");
+  if (contentId && contentId !== idLien) problemes.push("l'identifiant Canal+ (" + contentId + ") n'est pas celui du lien (" + idLien + ")");
+  if (problemes.length === 0) return null;
+  return { id: id, titre: titre, probleme: problemes.join(" ; "), lienNom: slug };
+}
+
+function detecterLiensCanalSuspectsV1_(fichesCanal, h) {
+  const suspects = [];
+  fichesCanal.forEach(function (ligne) {
+    if (h.URLPlateforme === undefined) return;
+    const r = evaluerLienCanalV1_(
+      String(ligne[h.ID]).trim(),
+      String(ligne[h.Titre] || "").trim(),
+      h.TitreOriginal !== undefined ? String(ligne[h.TitreOriginal] || "").trim() : "",
+      ligne[h.URLPlateforme],
+      h.CanalContentId !== undefined ? ligne[h.CanalContentId] : ""
+    );
+    if (r) suspects.push(r);
+  });
+  return suspects;
 }
 
 /**
@@ -308,6 +374,7 @@ function calculerEcartsCanalV1_() {
     scanUtilisable: scanUtilisable,
     avertissement: avertissement,
     codesInconnus: codesInconnus,
+    liensSuspects: detecterLiensCanalSuspectsV1_(fichesCanal, h),
   };
 }
 
@@ -403,6 +470,15 @@ function construireHtmlCanalEcartsV1_(resultat) {
         esc(l.slice(0, 4).join(" ; ")) + (l.length > 4 ? " ..." : "");
     }).join('<br>') + '</div>';
 
+  const suspects = resultat.liensSuspects || [];
+  const blocLiens = suspects.length === 0 ? "" :
+    '<div style="margin-top:22px;padding:10px 12px;background:#FBE9E4;border-radius:6px;font-size:12px;color:#7A2E1E;font-family:Arial,sans-serif;line-height:1.6">' +
+    '<strong>' + suspects.length + ' lien(s) Canal+ suspect(s) (le lien ne semble pas correspondre à la fiche) :</strong><br>' +
+    suspects.slice(0, 40).map(function (x) {
+      return '<strong>' + esc(x.id) + '</strong> ' + esc(x.titre) + ' : ' + esc(x.probleme);
+    }).join('<br>') + (suspects.length > 40 ? '<br>… et ' + (suspects.length - 40) + ' autre(s)' : '') +
+    '<br><em>À corriger à la main dans le Sheet (colonnes URLPlateforme et CanalContentId).</em></div>';
+
   const scanTexte = resultat.scan
     ? resultat.scan.nombre + ' fiche(s) vues dans Ma Liste' +
       (resultat.scan.dateScan ? ' (scan du ' + Utilities.formatDate(resultat.scan.dateScan, Session.getScriptTimeZone(), "dd/MM/yyyy") + ')' : '')
@@ -426,7 +502,7 @@ function construireHtmlCanalEcartsV1_(resultat) {
     '<div style="font-size:22px;font-weight:bold;color:#3A2E22">CINÉ<span style="color:#B5622B">MAISON</span></div>' +
     '<div style="font-size:11px;letter-spacing:1.5px;color:#B5622B;margin-top:4px;font-family:Arial,sans-serif">CANAL+ &middot; ÉCARTS AVEC MA LISTE</div>' +
     '<div style="border-top:1px solid #E3D9C4;margin:16px 0"></div>' +
-    resume + blocs + blocCodes +
+    resume + blocs + blocLiens + blocCodes +
     '</div></div></body></html>'
   );
 }
@@ -446,14 +522,15 @@ function genererEtEnvoyerRapportCanalEcartsV1() {
   if (destinataires) {
     MailApp.sendEmail({
       to: destinataires,
-      subject: "CinéMaison - V2 - CANAL+ écarts avec Ma Liste (" + nombre + " fiche(s) à examiner)",
+      subject: "CinéMaison - V2 - CANAL+ écarts avec Ma Liste (" + nombre + " fiche(s) à examiner)" +
+        ((resultat.liensSuspects || []).length > 0 ? " + " + resultat.liensSuspects.length + " lien(s) suspect(s)" : ""),
       htmlBody: construireHtmlCanalEcartsV1_(resultat),
     });
   }
 
   journal_(
     "CANAL_ECARTS", "RAPPORT", destinataires ? "OK" : "IGNORE_SANS_DESTINATAIRE",
-    "Codes chaîne inconnus=" + Object.keys(resultat.codesInconnus || {}).join(",") + " | A examiner=" + nombre + " | Hors liste volontaire ou non visibles (contrôle OK)=" + (resultat.fiches.length - nombre) + " | Total CANAL+=" + resultat.totalCanal +
+    "Liens suspects=" + (resultat.liensSuspects || []).length + " | Codes chaîne inconnus=" + Object.keys(resultat.codesInconnus || {}).join(",") + " | A examiner=" + nombre + " | Hors liste volontaire ou non visibles (contrôle OK)=" + (resultat.fiches.length - nombre) + " | Total CANAL+=" + resultat.totalCanal +
     " | Scan=" + (resultat.scan ? resultat.scan.nombre : "aucun") +
     (resultat.avertissement ? " | " + resultat.avertissement : "")
   );
