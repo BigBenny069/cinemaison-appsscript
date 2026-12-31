@@ -10,7 +10,10 @@
  *           disponibilité, plateforme, raison probable, et un lien
  *           "Retirer de CinéMaison" (même page de confirmation que le
  *           rapport "Écarts plateformes", api/confirm.js?page=remove).
- * Version : 1.7 (31/12/2026)
+ * Version : 1.8 (31/12/2026)
+ *
+ * V1.8 (31/12/2026) : « Blade II » (lien « blade-2 ») était signalé à tort : les chiffres
+ * romains isolés (II, III, IV...) sont maintenant lus comme des chiffres.
  *
  * V1.7 (31/12/2026) : le mail signale aussi les "LIENS CANAL+ SUSPECTS" : fiche dont le lien
  * (URLPlateforme) ne ressemble pas au titre, ou dont CanalContentId n'est pas celui du lien.
@@ -172,12 +175,18 @@ function evaluerLienCanalV1_(id, titre, titreOriginal, url, contentId) {
   if (!m) return null; // pas de lien Canal+ exploitable : rien à comparer
   const slug = m[1], idLien = m[2];
 
+  // Chiffres romains en mots isolés -> chiffres (« Blade II » = lien « blade-2 »).
+  const romains = { ii: "2", iii: "3", iv: "4", v: "5", vi: "6", vii: "7", viii: "8", ix: "9", x: "10" };
+  const sansRomains = function (t) {
+    return String(t || "").toLowerCase().split(/\b/)
+      .map(function (w) { return romains[w] || w; }).join("");
+  };
   const compact = function (t) {
-    return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+    return sansRomains(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
   };
   const mots = function (t) {
     const vides = { le:1, la:1, les:1, l:1, un:1, une:1, des:1, de:1, du:1, d:1, the:1, a:1, an:1, et:1, s:1 };
-    return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    return sansRomains(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .split(/[^a-z0-9]+/).filter(function (w) { return w && !vides[w]; })
       .map(function (w) { return w.replace(/[sx]$/, ""); });
   };
