@@ -1,5 +1,16 @@
 /**
- * 37_CANAL_FAVORIS.js -- V1.0 (25/11/2026)
+ * 37_CANAL_FAVORIS.js -- V1.1 (01/01/2027)
+ *
+ * V1.1 (01/01/2027) : nouvelle liste "indisponibles" envoyée par canal.js V1.5.
+ * Constat du 01/01/2027 : 3 films (Sabrina, Vendredi 13 ch.6, 48 heures de
+ * plus) avaient quitté Canal+ mais leur page restait en ligne, avec un bouton
+ * « Contenu indisponible » à la place de « Lecture » (l'étoile, elle, restait
+ * « Ajouté »). Ni le contrôle des dates ni la vérification de l'étoile ne le
+ * voyaient. Le mail a donc une section dédiée, en simple information : rien
+ * n'est supprimé ni modifié dans le Sheet. Ajout aussi d'une fonction de
+ * diagnostic en lecture seule (diagnostiquerContenuIndisponibleCanalV1).
+ *
+ * V1.0 (25/11/2026)
  *
  * Mail "CANAL+ · FAVORIS" : synthèse envoyée par canal.js (option --favoris,
  * lancée aussi à la fin du contrôle normal). canal.js ouvre la page Canal+ de
@@ -22,6 +33,7 @@
  *     fiches: [{id, titre}, ...],        // étoile vide (PAS_DANS_FAVORIS)
  *     introuvables: [{id, titre}, ...],  // page Canal+ en 404
  *     indetermines: [{id, titre}, ...],  // étoile illisible
+ *     indisponibles: [{id, titre}, ...], // page en ligne mais « Contenu indisponible » (V1.1)
  *     testees: 28 }
  */
 
@@ -72,7 +84,8 @@ function lireFichesCanalFavorisV1_(ids) {
   return resultat;
 }
 
-function construireHtmlCanalFavorisV1_(aProposer, introuvables, indetermines, testees, dejaGardees) {
+function construireHtmlCanalFavorisV1_(aProposer, introuvables, indetermines, testees, dejaGardees, indisponibles) {
+  indisponibles = indisponibles || [];
   const motDePasse = String(lireConfig_("AddFilmPassword", ""));
   const baseUrl = "https://cinemaison-v2.vercel.app";
   const esc = echapperHtmlCanalFavorisV1_;
@@ -119,8 +132,11 @@ function construireHtmlCanalFavorisV1_(aProposer, introuvables, indetermines, te
   const resume = '<div style="font-size:13px;color:#3A2E22;font-family:Arial,sans-serif;line-height:1.6">' +
     '<strong>' + testees + '</strong> fiche(s) contrôlée(s) sur Canal+ : ' +
     (aProposer.length === 0
-      ? 'toutes sont encore dans tes favoris. <strong>RAS.</strong>'
+      ? (indisponibles.length === 0
+          ? 'toutes sont encore dans tes favoris. <strong>RAS.</strong>'
+          : 'aucune n\'a quitté tes favoris.')
       : '<strong>' + aProposer.length + '</strong> ne sont plus dans tes favoris.') +
+    (indisponibles.length > 0 ? ' <strong>' + indisponibles.length + '</strong> affichent « Contenu indisponible ».' : '') +
     (dejaGardees > 0 ? ' (' + dejaGardees + ' déjà gardée(s) volontairement hors liste, non reproposées.)' : '') +
     '</div>';
 
@@ -135,6 +151,7 @@ function construireHtmlCanalFavorisV1_(aProposer, introuvables, indetermines, te
     '<div style="font-size:11px;letter-spacing:1.5px;color:#B5622B;margin-top:4px;font-family:Arial,sans-serif">CANAL+ &middot; FAVORIS</div>' +
     '<div style="border-top:1px solid #E3D9C4;margin:16px 0"></div>' +
     resume + blocPrincipal +
+    listeSimple("CONTENU INDISPONIBLE SUR CANAL+", "La page est encore en ligne mais affiche « Contenu indisponible » : le film a quitté Canal+. Rien n'est modifié ici ; à supprimer de CinéMaison si tu le souhaites.", indisponibles) +
     listeSimple("PAGE INTROUVABLE SUR CANAL+ (HTTP 404)", "Le film n'existe plus à cette adresse : à vérifier.", introuvables) +
     listeSimple("ÉTOILE ILLISIBLE (À VOIR À LA MAIN)", "Le script n'a pas su lire l'état de l'étoile sur ces pages.", indetermines) +
     '</div></div></body></html>'
@@ -145,10 +162,11 @@ function traiterAlerteFavorisCanalV1_(corps) {
   const fiches = listeIdTitreCanalFavorisV1_(corps.fiches);
   const introuvables = listeIdTitreCanalFavorisV1_(corps.introuvables);
   const indetermines = listeIdTitreCanalFavorisV1_(corps.indetermines);
+  const indisponibles = listeIdTitreCanalFavorisV1_(corps.indisponibles);
   const testees = Math.max(0, Number(corps.testees) || 0);
 
   const signature = "alerteFavorisCanal_" + testees + "_" +
-    fiches.concat(introuvables, indetermines).map(function (f) { return f.id; }).join("|");
+    fiches.concat(introuvables, indetermines, indisponibles).map(function (f) { return f.id; }).join("|");
   if (dejaTraiteRecemment_(signature, DUREE_ANTI_DOUBLON_CANAL_SEC_)) {
     journal_("CANAL_FAVORIS", "MAIL", "IGNORE_DOUBLON_RECENT", "Requête identique déjà traitée récemment");
     return reponseJsonWebhook_({ ok: true, mailEnvoye: false, doublonIgnore: true });
@@ -168,10 +186,13 @@ function traiterAlerteFavorisCanalV1_(corps) {
   if (destinataires) {
     MailApp.sendEmail({
       to: destinataires,
-      subject: aProposer.length === 0
+      subject: aProposer.length === 0 && indisponibles.length === 0
         ? "CinéMaison - V2 - CANAL+ favoris : RAS"
-        : "CinéMaison - V2 - CANAL+ favoris (" + aProposer.length + " fiche(s) plus dans tes favoris)",
-      htmlBody: construireHtmlCanalFavorisV1_(aProposer, introuvables, indetermines, testees, dejaGardees),
+        : "CinéMaison - V2 - CANAL+ favoris (" +
+          [aProposer.length > 0 ? aProposer.length + " plus dans tes favoris" : "",
+           indisponibles.length > 0 ? indisponibles.length + " contenu(s) indisponible(s)" : ""]
+            .filter(function (x) { return x; }).join(", ") + ")",
+      htmlBody: construireHtmlCanalFavorisV1_(aProposer, introuvables, indetermines, testees, dejaGardees, indisponibles),
     });
   }
 
@@ -179,8 +200,47 @@ function traiterAlerteFavorisCanalV1_(corps) {
     "CANAL_FAVORIS", "MAIL", destinataires ? "OK" : "IGNORE_SANS_DESTINATAIRE",
     "Testées=" + testees + " | A proposer=" + aProposer.length + " | Déjà gardées=" + dejaGardees +
     " | 404=" + introuvables.length + " | Illisibles=" + indetermines.length +
+    " | Indisponibles=" + indisponibles.length +
     (aProposer.length > 0 ? " | " + aProposer.map(function (f) { return f.id; }).join(",") : "")
   );
 
   return reponseJsonWebhook_({ ok: true, mailEnvoye: !!destinataires, aProposer: aProposer.length });
+}
+
+
+/**
+ * DIAGNOSTIC (01/01/2027) -- LECTURE SEULE, ne modifie rien.
+ * Interroge le Worker Canal+ pour les 3 films constatés « Contenu
+ * indisponible » et affiche dans le journal ce qu'il renvoie : code HTTP,
+ * statut de disponibilité et textes contenant « disponible » (le Worker ne
+ * garde que ceux-là, « indisponible » en fait partie). Sert à savoir si la
+ * mention est visible dans les données de Canal+ (donc détectable par le
+ * contrôle des dates) ou seulement sur la page affichée.
+ * À lancer une fois dans l'éditeur, puis copier le journal d'exécution.
+ */
+function diagnostiquerContenuIndisponibleCanalV1() {
+  const base = String(lireConfig_("CanalWorkerUrl", CANAL_WORKER_BASE_V4)).replace(/\/+$/, "");
+  const films = [
+    { id: "FILM0318", titre: "Sabrina", contentId: "969933_50662" },
+    { id: "FILM0358", titre: "Vendredi 13 chapitre 6", contentId: "5972653_50662" },
+    { id: "FILM1211", titre: "48 heures de plus", contentId: "824866_50662" },
+  ];
+  films.forEach(function (f) {
+    try {
+      const rep = UrlFetchApp.fetch(
+        base + "/canal/detail?contentId=" + encodeURIComponent(f.contentId) + "&title=" + encodeURIComponent(f.titre),
+        { muteHttpExceptions: true, headers: enTetesWorkerCanalV1_() }
+      );
+      const code = rep.getResponseCode();
+      let r = null;
+      try { r = JSON.parse(rep.getContentText()).result; } catch (e) { /* réponse non JSON */ }
+      Logger.log(f.id + " · " + f.titre + " : Worker HTTP " + code);
+      if (!r) { Logger.log("  réponse illisible : " + rep.getContentText().slice(0, 300)); return; }
+      Logger.log("  Canal HTTP=" + r.httpStatus + " | statut=" + r.statutDisponibilite + " | date=" + (r.dateDisponibilite || "-"));
+      Logger.log("  texte=" + (r.texteDisponibiliteOriginal || "-") + " | commentaire=" + (r.commentaireDisponibilite || "-"));
+      Logger.log("  textes 'disponible' vus : " + JSON.stringify(r.debugDisponibilite || []));
+    } catch (e) {
+      Logger.log(f.id + " · " + f.titre + " : erreur " + e.message);
+    }
+  });
 }
