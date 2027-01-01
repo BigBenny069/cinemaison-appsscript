@@ -1,5 +1,13 @@
 /**
- * 37_CANAL_FAVORIS.js -- V1.1 (01/01/2027)
+ * 37_CANAL_FAVORIS.js -- V1.2 (01/01/2027)
+ *
+ * V1.2 (01/01/2027) : fonction de diagnostic en lecture seule
+ * diagnostiquerListeCompleteCanalV1 -- interroge la route /canal/playlist du
+ * Worker (liste des favoris lue auprès de Canal+, page par page) pour savoir
+ * si elle contient plus de films que l'écran « Ma Liste » (330 lus au
+ * défilement le 01/01/2027, alors que 33 favoris n'y apparaissaient pas).
+ *
+ * V1.1 (01/01/2027) -- voir ci-dessous.
  *
  * V1.1 (01/01/2027) : nouvelle liste "indisponibles" envoyée par canal.js V1.5.
  * Constat du 01/01/2027 : 3 films (Sabrina, Vendredi 13 ch.6, 48 heures de
@@ -243,4 +251,46 @@ function diagnostiquerContenuIndisponibleCanalV1() {
       Logger.log(f.id + " · " + f.titre + " : erreur " + e.message);
     }
   });
+}
+
+
+/**
+ * DIAGNOSTIC (01/01/2027) -- LECTURE SEULE, ne modifie rien.
+ * Compare la liste de favoris renvoyée par le Worker (/canal/playlist) avec
+ * les CanalContentId déjà présents dans l'onglet Films. Affiche dans le
+ * journal : nombre de films reçus, pages parcourues, arrêt éventuel sur la
+ * limite de pages, et les films Canal+ absents de CinéMaison (titres).
+ * À lancer une fois dans l'éditeur, puis copier le journal d'exécution.
+ */
+function diagnostiquerListeCompleteCanalV1() {
+  const base = String(lireConfig_("CanalWorkerUrl", CANAL_WORKER_BASE_V4)).replace(/\/+$/, "");
+  const rep = UrlFetchApp.fetch(base + "/canal/playlist", { muteHttpExceptions: true, headers: enTetesWorkerCanalV1_() });
+  Logger.log("Worker /canal/playlist : HTTP " + rep.getResponseCode());
+  let d = null;
+  try { d = JSON.parse(rep.getContentText()); } catch (e) { /* non JSON */ }
+  if (!d) { Logger.log("Réponse illisible : " + rep.getContentText().slice(0, 400)); return; }
+  if (!d.ok) { Logger.log("Réponse en erreur : " + JSON.stringify(d).slice(0, 600)); return; }
+
+  const st = d.stats || {};
+  const pg = d.paging || {};
+  Logger.log("Pages lues=" + st.pagesFetched + " | reçus=" + st.receivedItems + " | uniques=" + st.uniqueItems +
+    " | doublons=" + st.duplicatesRemoved + " | arrêt sur limite de pages=" + st.truncated);
+  Logger.log("Canal annonce nbContents=" + pg.nbContents + " | page suivante=" + pg.hasNextPage);
+
+  const films = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Films");
+  const donnees = films.getDataRange().getValues();
+  const h = indexEntetesStreamingV1_(donnees[0]);
+  const connus = {};
+  for (let i = 1; i < donnees.length; i++) {
+    const c = h.CanalContentId !== undefined ? String(donnees[i][h.CanalContentId] || "").trim() : "";
+    if (c) connus[c] = true;
+  }
+  const contenus = Array.isArray(d.contents) ? d.contents : [];
+  const absents = contenus.filter(function (c) { return c.contentId && !connus[c.contentId]; });
+  Logger.log("Dans la liste Canal+ ET déjà dans CinéMaison : " + (contenus.length - absents.length));
+  Logger.log("Dans la liste Canal+ mais PAS dans CinéMaison : " + absents.length);
+  absents.slice(0, 60).forEach(function (c) {
+    Logger.log("  " + c.contentId + " · " + c.titre + (c.typeContenu ? " (" + c.typeContenu + ")" : "") + (c.chaine ? " [" + c.chaine + "]" : ""));
+  });
+  if (absents.length > 60) Logger.log("  ... et " + (absents.length - 60) + " autre(s)");
 }
