@@ -3,9 +3,17 @@
  * CinéMaison V4
  * Script  : 38_VIENT_DARRIVER.js
  * Rôle    : Mail du matin « Vient d'arriver » + colonne DateArrivee
- * Version : 1.1 (24/12/2026)
+ * Version : 1.2 (01/01/2027)
  * Dépendances : 00_CONFIG.js, 01_UTILS.js, 11_CONTROLE_PRIME_OFFICIEL.js (V1.14)
  * ============================================================
+ *
+ * Correctif V1.2 (01/01/2027) : ce matin aucun mail n'est parti alors que 5 films Prime
+ * arrivaient (dont 1984). Le contrôle Prime avait arrondi « dans 6 h 22 min » à
+ * 0 jour : la fiche portait la date de la VEILLE (31/12) et restait « Bientôt
+ * disponible » (aucun contrôle passé depuis minuit). Le mail cherchait seulement
+ * la date du jour. Il prend maintenant aussi les fiches « Bientôt disponible »
+ * datées d'HIER, pas encore confirmées arrivées (ligne « DATE PRÉVUE HIER, à
+ * confirmer »). Rien d'autre ne change : une fiche plus ancienne n'est pas reprise.
  *
  * Correctif V1.1 (24/12/2026) : le déclencheur de 8h appelait la fonction avec un
  * objet "événement" que le code prenait pour l'ordre "forcer l'envoi" -> mail
@@ -73,7 +81,12 @@ function filmsArrivesAujourdHuiV1_() {
   const data = sheet.getDataRange().getValues();
   if (data.length < 2) return [];
   const h = headers_(data[0]);
-  const aujourdHui = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+  const fuseau = Session.getScriptTimeZone();
+  const maintenant = new Date();
+  const aujourdHui = Utilities.formatDate(maintenant, fuseau, "yyyy-MM-dd");
+  // V1.2 : hier. On recule de 24 h depuis midi pour éviter tout souci d'heure d'été.
+  const midi = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate(), 12, 0, 0);
+  const hier = Utilities.formatDate(new Date(midi.getTime() - 24 * 3600 * 1000), fuseau, "yyyy-MM-dd");
   const liste = [];
   for (let i = 1; i < data.length; i++) {
     const row = data[i];
@@ -85,8 +98,12 @@ function filmsArrivesAujourdHuiV1_() {
     const prevue = normaliserDate_(get_(row, h, "DateDisponibiliteAuto"));
     const arriveAujourdHui = (arrivee === aujourdHui) ||
       (statut === "Bientôt disponible" && prevue === aujourdHui);
-    if (!arriveAujourdHui) continue;
+    // V1.2 : date prévue hier, toujours « Bientôt disponible » = pas encore confirmé.
+    const prevuHierNonConfirme = !arriveAujourdHui &&
+      statut === "Bientôt disponible" && prevue === hier;
+    if (!arriveAujourdHui && !prevuHierNonConfirme) continue;
     liste.push({
+      hier: prevuHierNonConfirme,
       titre: titre,
       annee: get_(row, h, "Annee"),
       plateforme: get_(row, h, "Plateforme"),
@@ -153,7 +170,7 @@ function construireHtmlVientDarriverV1_(films) {
       '<div style="font-family:Georgia,serif;font-size:17px;font-weight:bold;color:#1a1a1a">' + e(f.titre) +
       (f.annee ? ' <span style="font-weight:normal;color:#777">(' + e(f.annee) + ')</span>' : '') + '</div>' +
       '<div style="font-family:Arial,sans-serif;font-size:12px;color:#34C77B;font-weight:bold;margin-top:3px">' +
-      'DISPONIBLE AUJOURD\'HUI' + (f.plateforme ? ' · ' + e(f.plateforme) : '') + '</div></td></tr>';
+      (f.hier ? 'DATE PRÉVUE HIER, À CONFIRMER' : 'DISPONIBLE AUJOURD\'HUI') + (f.plateforme ? ' · ' + e(f.plateforme) : '') + '</div></td></tr>';
   }).join("");
   return '<div style="background:#faf6ee;padding:20px;font-family:Georgia,serif">' +
     '<h2 style="margin:0 0 4px;color:#1a1a1a">Vient d\'arriver</h2>' +
