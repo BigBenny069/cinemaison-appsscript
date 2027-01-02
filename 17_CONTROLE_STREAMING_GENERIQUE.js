@@ -5,8 +5,16 @@
  * Rôle    : Diagnostic et import sécurisé des résultats officiels
  *           Netflix / Disney+ (équivalent générique de
  *           11_CONTROLE_PRIME_OFFICIEL.gs, laissé intact pour Prime).
- * Version : 1.8
+ * Version : 1.9
 
+ * Correctif V1.9 (02/01/2027) : une date dont la source est « CANAL+ PUBLIC » ne bloque plus la date officielle
+ * de la plateforme de la fiche. « CANAL+ PUBLIC » est écrite à l'enrichissement, par recherche du titre dans le
+ * catalogue public de Canal+, même pour une fiche qui n'est pas Canal+ (Ben n'a pas de fiche Canal+ pour ces
+ * films). Constaté le 02/01/2027 : Les Canons de Navarone (Netflix) annoncé « Dernier jour sur Netflix : 31 janvier »,
+ * mais la date du 21/04/2029 (CANAL+ PUBLIC) était gardée comme « conflit d'autre source protégé ». Désormais la
+ * date officielle remplace cette date (changement de date dans le mail « prêts à appliquer », rien n'est écrit
+ * avant « VALIDER ET APPLIQUER »). Les autres sources (TMDb Watch Providers, etc.) restent protégées.
+ *
  * Correctif V1.8 (30/12/2026) : date Paramount+ périmée. Le 18/10 le collecteur avait lu le 31/12/2026
  * (date par défaut) pour Samhain, Les Accusés, There Will Be Blood ; depuis, Paramount+ annonce un départ
  * à plus de 60 jours (résultat AUCUNE_ALERTE « dans plus de 60 jours »), qui ne touchait pas à l'ancienne
@@ -385,7 +393,10 @@ function traiterResultatsStreamingOfficielV1_(plateforme, ecrire) {
 
     const ancienneDate = film.valeurs[hFilms.DateDisponibiliteAuto];
     const ancienneSource = String(film.valeurs[hFilms.SourceDisponibiliteAuto] || "").trim();
-    const autreSourceProtegee = !!ancienneDate && !!ancienneSource &&
+    // V1.9 : « CANAL+ PUBLIC » (recherche de titre dans le catalogue Canal+) ne protège rien sur une fiche qui
+    // n'est pas Canal+ : la date officielle de sa propre plateforme la remplace.
+    const sourceCanalPublic = ancienneSource.toUpperCase() === "CANAL+ PUBLIC";
+    const autreSourceProtegee = !!ancienneDate && !!ancienneSource && !sourceCanalPublic &&
       ancienneSource.toUpperCase().indexOf(config.libellePlateforme) === -1;
 
     if (autreSourceProtegee) {
